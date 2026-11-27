@@ -15,6 +15,8 @@ import { Sidebar } from "../components/sidebar/Sidebar";
 import BottomNavigationBar from '../components/common/BottomNavigationBar';
 import { CommentComposer } from "../screens/CommentComposerScreen";
 import { CommentFocusScreen } from "../screens/CommentFocusScreen";
+import SearchScreen from "../screens/SearchScreen";
+import { SearchResultsScreen } from "../screens/SearchResultsScreen";
 import MessagesScreen from "../screens/MessagesScreen";
 import { useSharedValue } from "react-native-reanimated";
 import { useSettingsSync } from "../services/sync/useSettingsSync";
@@ -91,6 +93,9 @@ function MainAppNavigator() {
                                 <Tabs.Screen name="Home">
                                     {props => <HomeScreen {...props} onOpenSidebar={openSidebar} sidebarOffset={sidebarOffset} onNavigationBarVisibilityChange={setBarVisible} />}
                                 </Tabs.Screen>
+                                <Tabs.Screen name="Search">
+                                    {() => <SearchScreen />}
+                                </Tabs.Screen>
                                 <Tabs.Screen name="Messages">
                                     {props => <MessagesScreen {...props} onOpenSidebar={openSidebar} onNavigationBarVisibilityChange={setBarVisible} bottomBarVisible={barVisible && !keyboardVisible} />}
                                 </Tabs.Screen>
@@ -115,6 +120,7 @@ function MainAppNavigator() {
                     name={"CommentComposerScreen"}
                     options={{ animation: pendingTab ? 'none' : 'slide_from_bottom' }}
                     component={CommentComposer}/>
+                <Stack.Screen name="SearchResults" component={SearchResultsScreen} />
                 <Stack.Screen name="Settings" component={SettingsScreen} />
                 <Stack.Screen name="AccountSettings" component={AccountSettingsScreen} />
                 <Stack.Screen name="Theme" component={ThemeSettingsScreen} />

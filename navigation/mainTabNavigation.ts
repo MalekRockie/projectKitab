@@ -1,6 +1,6 @@
 import { CommonActions, StackActions } from '@react-navigation/native';
 
-export type MainTab = 'Home' | 'Messages';
+export type MainTab = 'Home' | 'Search' | 'Messages';
 
 export function getMainTabActions(screen: MainTab, stackKey: string | undefined, tabsKey: string | undefined, activeRoute: string | undefined) {
     const actions = [];

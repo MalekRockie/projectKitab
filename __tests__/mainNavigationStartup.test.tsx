@@ -74,6 +74,8 @@ jest.mock('../screens/AccountSettingsScreen', () => () => null);
 jest.mock('../screens/ThemeSettingsScreen', () => () => null);
 jest.mock('../screens/BookmarksScreen', () => () => null);
 jest.mock('../screens/BookmarkFolderScreen', () => () => null);
+jest.mock('../screens/SearchScreen', () => () => null);
+jest.mock('../screens/SearchResultsScreen', () => ({ SearchResultsScreen: () => null }));
 jest.mock('../screens/CommentComposerScreen', () => ({ CommentComposer: () => null }));
 jest.mock('../screens/CommentFocusScreen', () => ({ CommentFocusScreen: () => null }));
 

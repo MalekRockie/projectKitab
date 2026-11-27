@@ -9,7 +9,7 @@ import { ThemeColors } from '../../theme/colors';
 type BottomNavigationBarProps = {
     activeScreen: string;
     visible: boolean;
-    onNavigate: (screen: 'Home' | 'Messages') => void;
+    onNavigate: (screen: 'Home' | 'Search' | 'Messages') => void;
 };
 
 export function updateNavigationBarScroll(distance: number, delta: number): { distance: number; visible?: boolean } {
@@ -22,7 +22,7 @@ export function updateNavigationBarScroll(distance: number, delta: number): { di
 
 const items = [
     { label: 'Home', icon: 'home', screen: 'Home' },
-    { label: 'Search', icon: 'search' },
+    { label: 'Search', icon: 'search', screen: 'Search' },
     { label: 'Create post', icon: 'add-box' },
     { label: 'Notifications', icon: 'notifications-none' },
     { label: 'Messages', icon: 'chat-bubble-outline', screen: 'Messages' },

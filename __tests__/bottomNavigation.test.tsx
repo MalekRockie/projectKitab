@@ -22,7 +22,7 @@ it('navigates to available screens and marks unfinished destinations unavailable
     expect(renderer!.root.findByProps({ accessibilityLabel: 'Home' }).props.accessibilityState.selected).toBe(true);
     await act(() => { renderer!.root.findByProps({ accessibilityLabel: 'Messages' }).props.onPress(); });
     expect(onNavigate).toHaveBeenCalledWith('Messages');
-    for (const label of ['Search', 'Create post', 'Notifications']) {
+    for (const label of ['Create post', 'Notifications']) {
         expect(renderer!.root.findByProps({ accessibilityLabel: `${label}, unavailable` }).props.disabled).toBe(true);
     }
 });
