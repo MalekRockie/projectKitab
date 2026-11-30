@@ -50,6 +50,8 @@ export function normalizePostForDetail(post) {
         createdAt: source.createdAt ?? source.created_at,
         likesCount: source.likesCount ?? source.likes_count ?? 0,
         commentCount: source.commentCount ?? source.comments_count ?? 0,
+        canComment: source.canComment ?? source.can_comment ?? true,
+        commentPermission: source.commentPermission ?? source.comment_permission,
         isLiked: source.isLiked ?? source.is_liked ?? false,
         isBookmarked: source.isBookmarked ?? source.is_bookmarked ?? false,
         user: source.user ?? {

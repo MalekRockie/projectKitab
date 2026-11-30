@@ -9,6 +9,7 @@ export function toFeedPost(card: PostCard) {
         user_avatar: card.author.avatar_url,
         likes_count: card.likes_count,
         comments_count: card.comments_count,
+        can_comment: card.can_comment,
         created_at: card.created_at,
         layout_mode: 'inline',
         postblocks: card.blocks.map(block => ({

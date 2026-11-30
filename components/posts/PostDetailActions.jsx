@@ -1,8 +1,9 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, Pressable, View } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../../theme/useTheme';
 import RepostAction from './RepostAction';
+import CommentRestrictionSheet from './CommentRestrictionSheet';
 
 // Action row shown on the post detail screen: reply, repost, like,
 // bookmark and share, with counts where they apply.
@@ -18,15 +19,22 @@ const PostDetailActions = ({
 }) => {
     const colors = useTheme();
     const styles = useMemo(() => createStyles(colors), [colors]);
+    const canComment = post?.canComment !== false;
+    const [restrictionVisible, setRestrictionVisible] = useState(false);
 
     return (
         <View style={styles.actionBar}>
+            <CommentRestrictionSheet
+                visible={restrictionVisible}
+                permission={post?.commentPermission}
+                onClose={() => setRestrictionVisible(false)}
+            />
             <Pressable
                 android_disableSound={true}
-                style={styles.actionButton}
-                onPress={onReply}
+                style={[styles.actionButton, !canComment && styles.actionDisabled]}
+                onPress={canComment ? onReply : () => setRestrictionVisible(true)}
                 accessibilityRole="button"
-                accessibilityLabel="Reply to post"
+                accessibilityLabel={canComment ? 'Reply to post' : 'Replies are restricted'}
             >
                 <Icon name="chat-bubble-outline" size={20} color={colors.textSecondary} />
                 <Text style={styles.actionText}>{commentCount}</Text>
@@ -75,6 +83,9 @@ const createStyles = (colors) => StyleSheet.create({
         width: '100%',
         alignItems: 'center',
         marginBottom: 0,
+    },
+    actionDisabled: {
+        opacity: 0.35,
     },
     actionButton: {
         flexDirection: 'row',

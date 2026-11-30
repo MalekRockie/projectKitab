@@ -20,6 +20,8 @@ const normalizePosts = (postsArray) => {
             userId: post.user_id,
             likesCount: post.likes_count,
             commentCount: post.comments_count,
+            canComment: post.can_comment ?? true,
+            commentPermission: post.comment_permission,
             privacyLevel: post.privacy_level,
             createdAt: post.created_at,
             editedAt: post.edited_at,

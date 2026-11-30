@@ -17,6 +17,7 @@ import { CommentComposer } from "../screens/CommentComposerScreen";
 import { CommentFocusScreen } from "../screens/CommentFocusScreen";
 import SearchScreen from "../screens/SearchScreen";
 import { SearchResultsScreen } from "../screens/SearchResultsScreen";
+import { CreatePostScreen } from "../screens/CreatePostScreen";
 import MessagesScreen from "../screens/MessagesScreen";
 import { useSharedValue } from "react-native-reanimated";
 import { useSettingsSync } from "../services/sync/useSettingsSync";
@@ -103,6 +104,7 @@ function MainAppNavigator() {
                             <BottomNavigationBar
                                 activeScreen={activeScreen}
                                 visible={barVisible && !keyboardVisible}
+                                onCreatePost={() => navigation.navigate('MainApp' as never, { screen: 'CreatePost' } as never)}
                                 onNavigate={screen => {
                                     setSidebarTab(null);
                                     setPendingTab(screen);
@@ -120,6 +122,10 @@ function MainAppNavigator() {
                     name={"CommentComposerScreen"}
                     options={{ animation: pendingTab ? 'none' : 'slide_from_bottom' }}
                     component={CommentComposer}/>
+                <Stack.Screen
+                    name="CreatePost"
+                    component={CreatePostScreen}
+                    options={{ animation: 'slide_from_bottom' }} />
                 <Stack.Screen name="SearchResults" component={SearchResultsScreen} />
                 <Stack.Screen name="Settings" component={SettingsScreen} />
                 <Stack.Screen name="AccountSettings" component={AccountSettingsScreen} />

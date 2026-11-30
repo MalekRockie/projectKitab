@@ -14,6 +14,7 @@ import { openUserProfile } from '../../utils/profileNavigation';
 import EmbeddedPost from './EmbeddedPost';
 import { getPostShareInfo, normalizePostForDetail } from './postSharing';
 import RepostAction from './RepostAction';
+import CommentRestrictionSheet from './CommentRestrictionSheet';
 import PostOptionsMenu from './PostOptionsMenu';
 import { getBlockType } from '../../utils/postBlocks';
 
@@ -158,6 +159,8 @@ const PostComponent = memo(({ postId, onRemoveBookmark }) => {
         state => state.getPost(postId),
         shallow
     );
+    const canComment = post?.canComment !== false;
+    const [restrictionVisible, setRestrictionVisible] = useState(false);
 
     const [isLiked, setIsLiked] = useState(false);
     const updatePost = usePStore(state => state.updatePost);
@@ -342,13 +345,20 @@ const PostComponent = memo(({ postId, onRemoveBookmark }) => {
                             accessibilityLabel="Open quoted post"
                         />
                     ) : null}
+                    <CommentRestrictionSheet
+                        visible={restrictionVisible}
+                        permission={post.commentPermission}
+                        onClose={() => setRestrictionVisible(false)}
+                    />
                     <View style={styles.actionBar}>
                         <Pressable
                             android_disableSound={true}
-                            style={({ pressed }) => [styles.actionButton, { backgroundColor: pressed ? postColors.pillPressed : 'transparent' }]}
-                            onPress={() => navigation.navigate('MainApp', { screen: 'CommentComposerScreen', params: { post } })}
+                            style={({ pressed }) => [styles.actionButton, !canComment && styles.actionDisabled, { backgroundColor: pressed ? postColors.pillPressed : 'transparent' }]}
+                            onPress={() => (canComment
+                                ? navigation.navigate('MainApp', { screen: 'CommentComposerScreen', params: { post } })
+                                : setRestrictionVisible(true))}
                             accessibilityRole="button"
-                            accessibilityLabel="Reply to post"
+                            accessibilityLabel={canComment ? 'Reply to post' : 'Replies are restricted'}
                         >
                             <Icon name="chat-bubble-outline" size={18} color={postColors.textSecondary} />
                             <Text style={styles.actionText}>{formatCount(post.commentCount)}</Text>
@@ -587,6 +597,9 @@ const createStyles = (c) => StyleSheet.create({
         alignItems: 'center',
         width: '100%',
         marginTop: 8,
+    },
+    actionDisabled: {
+        opacity: 0.35,
     },
     actionButton: {
         flexDirection: 'row',

@@ -10,6 +10,7 @@ type BottomNavigationBarProps = {
     activeScreen: string;
     visible: boolean;
     onNavigate: (screen: 'Home' | 'Search' | 'Messages') => void;
+    onCreatePost?: () => void;
 };
 
 export function updateNavigationBarScroll(distance: number, delta: number): { distance: number; visible?: boolean } {
@@ -23,12 +24,12 @@ export function updateNavigationBarScroll(distance: number, delta: number): { di
 const items = [
     { label: 'Home', icon: 'home', screen: 'Home' },
     { label: 'Search', icon: 'search', screen: 'Search' },
-    { label: 'Create post', icon: 'add-box' },
+    { label: 'Create post', icon: 'add-box', action: 'create' },
     { label: 'Notifications', icon: 'notifications-none' },
     { label: 'Messages', icon: 'chat-bubble-outline', screen: 'Messages' },
 ] as const;
 
-export default function BottomNavigationBar({ activeScreen, visible, onNavigate }: BottomNavigationBarProps) {
+export default function BottomNavigationBar({ activeScreen, visible, onNavigate, onCreatePost }: BottomNavigationBarProps) {
     const colors = useTheme();
     const insets = useSafeAreaInsets();
     const styles = useMemo(() => createStyles(colors), [colors]);
@@ -47,18 +48,19 @@ export default function BottomNavigationBar({ activeScreen, visible, onNavigate 
                 {items.map(item => {
                     const screen = 'screen' in item ? item.screen : undefined;
                     const selected = screen === activeScreen;
+                    const onPress = screen ? () => onNavigate(screen) : 'action' in item ? onCreatePost : undefined;
                     return (
                         <Pressable
                             key={item.label}
                             style={({ pressed }) => [styles.item, pressed && styles.pressed]}
-                            onPress={screen ? () => onNavigate(screen) : undefined}
-                            disabled={!screen}
+                            onPress={onPress}
+                            disabled={!onPress}
                             accessibilityRole="button"
-                            accessibilityLabel={screen ? item.label : `${item.label}, unavailable`}
-                            accessibilityState={{ disabled: !screen, selected }}
+                            accessibilityLabel={onPress ? item.label : `${item.label}, unavailable`}
+                            accessibilityState={{ disabled: !onPress, selected }}
                         >
                             <View style={[styles.iconWrap, selected && styles.selected]}>
-                                <Icon name={item.icon} size={24} color={screen ? colors.text : colors.textSecondary} style={!screen && styles.disabled} />
+                                <Icon name={item.icon} size={24} color={onPress ? colors.text : colors.textSecondary} style={!onPress && styles.disabled} />
                             </View>
                         </Pressable>
                     );

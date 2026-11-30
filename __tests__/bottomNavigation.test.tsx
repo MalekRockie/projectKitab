@@ -51,3 +51,11 @@ it('changes visibility after short directional scrolls and resets on reversal', 
     expect(updateNavigationBarScroll(10, -8)).toEqual({ distance: -8 });
     expect(updateNavigationBarScroll(-8, -16)).toEqual({ distance: 0, visible: true });
 });
+
+it('opens the post composer from the create post button when provided', async () => {
+    const onCreatePost = jest.fn();
+    let renderer: ReactTestRenderer.ReactTestRenderer;
+    await act(() => { renderer = ReactTestRenderer.create(<BottomNavigationBar activeScreen="Home" visible onNavigate={jest.fn()} onCreatePost={onCreatePost} />); });
+    await act(() => { renderer!.root.findByProps({ accessibilityLabel: 'Create post' }).props.onPress(); });
+    expect(onCreatePost).toHaveBeenCalledTimes(1);
+});

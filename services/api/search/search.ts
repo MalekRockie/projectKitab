@@ -31,6 +31,7 @@ export type PostCard = CardBase & {
   created_at: string;
   likes_count: number;
   comments_count: number;
+  can_comment?: boolean;
   // Only present on replies; the parent is the immediate parent, the root is the post being discussed.
   parent_id?: string;
   parent_kind?: 'post' | 'comment';
