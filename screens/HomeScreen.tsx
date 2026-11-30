@@ -132,8 +132,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenSidebar, sidebarOf
         }
     };
 
-    const handleTimelineScroll = (offsetY: number, feedKey: string, isActive: boolean, isUserScrolling: boolean) => {
+    const handleTimelineScroll = (offsetY: number, feedKey: string, isActive: boolean, isUserScrolling: boolean, maxScrollOffset: number) => {
         if (!isActive) return;
+        const navigationOffset = Math.min(maxScrollOffset, Math.max(0, offsetY));
         if (activeFeedKey.current !== feedKey) {
             activeFeedKey.current = feedKey;
             lastScrollY.current = offsetY;
@@ -144,7 +145,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenSidebar, sidebarOf
             return;
         }
         if (isUserScrolling && navigationBarScrollOffset.current !== null) {
-            const result = updateNavigationBarScroll(navigationBarScrollDistance.current, offsetY - navigationBarScrollOffset.current);
+            const previousOffset = Math.min(maxScrollOffset, Math.max(0, navigationBarScrollOffset.current));
+            const result = updateNavigationBarScroll(navigationBarScrollDistance.current, navigationOffset - previousOffset);
             navigationBarScrollDistance.current = result.distance;
             if (result.visible !== undefined) {
                 onNavigationBarVisibilityChange(result.visible);

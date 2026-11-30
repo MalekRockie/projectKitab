@@ -49,7 +49,8 @@ export const TimelineScreen = ({ tabType = 'foryou', isActive = true, onTimeline
         if (isUserScrolling.current && distanceFromEnd > 80) {
             endReachedForScroll.current = false;
         }
-        onTimelineScroll?.(contentOffset.y, tabType, isActive, isUserScrolling.current);
+        const maxScrollOffset = Math.max(0, contentSize.height - layoutMeasurement.height);
+        onTimelineScroll?.(contentOffset.y, tabType, isActive, isUserScrolling.current, maxScrollOffset);
     }, [isActive, onTimelineScroll, tabType]);
 
     const handleScrollBegin = useCallback(() => {
