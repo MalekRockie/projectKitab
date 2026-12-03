@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     View,
     FlatList,
@@ -10,6 +10,7 @@ import {
 import { useFeed } from '../services/api/feed/useFeed';
 import { usePStore } from '../services/storage/store/postStore';
 import PostComponent from '../components/posts/postComp';
+import MutedPostNotice from '../components/posts/MutedPostNotice';
 import { shallow } from 'zustand/shallow';
 import { useTheme } from '../theme/useTheme';
 
@@ -17,6 +18,7 @@ export const TimelineScreen = ({ tabType = 'foryou', isActive = true, onTimeline
     const hasInitialFetch = useRef(false);
     const endReachedForScroll = useRef(false);
     const isUserScrolling = useRef(false);
+    const [mutedPosts, setMutedPosts] = useState({});
     const colors = useTheme();
     const styles = useMemo(() => createStyles(colors), [colors]);
 
@@ -70,9 +72,28 @@ export const TimelineScreen = ({ tabType = 'foryou', isActive = true, onTimeline
         loadMore().catch(() => {});
     }, [hasNext, isLoading, isRefreshing, loadMore]);
 
-    const renderPost = useCallback(({ item: postId }) => (
-        <PostComponent postId={postId} />
-    ), []);
+    const renderPost = useCallback(({ item: postId }) => {
+        const mutedUser = mutedPosts[postId];
+        if (mutedUser) {
+            return (
+                <MutedPostNotice
+                    userId={mutedUser.userId}
+                    username={mutedUser.username}
+                    onRestore={() => setMutedPosts(current => {
+                        const next = { ...current };
+                        delete next[postId];
+                        return next;
+                    })}
+                />
+            );
+        }
+        return <PostComponent postId={postId} onMuted={user => setMutedPosts(current => ({ ...current, [postId]: user }))} />;
+    }, [mutedPosts]);
+
+    const refreshTimeline = async () => {
+        const response = await refresh();
+        if (response) setMutedPosts({});
+    };
 
     const renderFooter = () => {
         if (!isLoading) return null;
@@ -132,7 +153,7 @@ export const TimelineScreen = ({ tabType = 'foryou', isActive = true, onTimeline
                 refreshControl={
                     <RefreshControl
                         refreshing={isRefreshing}
-                        onRefresh={refresh}
+                        onRefresh={refreshTimeline}
                     />
                 }/>
         </View>

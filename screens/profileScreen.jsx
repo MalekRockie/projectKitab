@@ -5,6 +5,7 @@ import { getCurrentUser, getPublicProfile } from '../services/api/user/currentUs
 import ScreenHeader from '../components/common/ScreenHeader';
 import ProfilePostsPager from '../components/profile/ProfilePostsPager';
 import { useTheme } from '../theme/useTheme';
+import ProfileOptionsMenu from '../components/profile/ProfileOptionsMenu';
 
 export const ProfileScreen = ({ route }) => {
     const userId = route?.params?.userId;
@@ -76,7 +77,14 @@ export const ProfileScreen = ({ route }) => {
                         onPress={() => console.log('Edit Profile')}
                     >
                         <Text style={styles.editButtonText}>Edit Profile</Text>
-                    </Pressable> : null}
+                    </Pressable> : (
+                        <ProfileOptionsMenu
+                            userId={profileUserId ?? userId}
+                            username={shownUsername}
+                            isBlocked={publicProfile.is_blocked}
+                            isMuted={publicProfile.is_muted}
+                        />
+                    )}
                 </View>
                 {shownDisplayName ? <Text style={styles.displayName}>{shownDisplayName}</Text> : null}
                 <Text style={styles.username}>{"@" + shownUsername}</Text>

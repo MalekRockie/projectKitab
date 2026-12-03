@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../../theme/useTheme';
 import { ThemeColors } from '../../theme/colors';
@@ -7,6 +7,8 @@ import { Message } from '../../services/messages/messageMapping';
 import Avatar, { AVATAR_TINTS } from './Avatar';
 import Composer, { ComposerProps } from './Composer';
 import MessageItem from './MessageItem';
+import BottomSheet, { SheetActionList } from '../common/BottomSheet';
+import ReportContentSheet from '../posts/ReportContentSheet';
 import { updateNavigationBarScroll } from '../common/BottomNavigationBar';
 
 // In the inverted list index 0 is the newest message: keep older rows still, but follow new ones when within 100px of the bottom.
@@ -27,6 +29,8 @@ type ChatViewProps = {
     onOpenChannels?: () => void;
     onPressAvatar?: (message: Message) => void;
     onReply: (message: Message) => void;
+    // Circle id sent as the report's context_id; reporting is only offered when set.
+    reportContextId?: string;
     onNavigationBarVisibilityChange?: (visible: boolean) => void;
     loading?: boolean;
     error?: string | null;
@@ -41,7 +45,7 @@ type ChatViewProps = {
 };
 
 export default function ChatView({
-    wide, listRef, listKey, messages, title, subtitle, leading, onBack, onOpenChannels, onPressAvatar, onReply, onNavigationBarVisibilityChange,
+    wide, listRef, listKey, messages, title, subtitle, leading, onBack, onOpenChannels, onPressAvatar, onReply, reportContextId, onNavigationBarVisibilityChange,
     loading = false, error = null, onRetry, emptyTitle, emptyCopy, composer,
     hasOlderMessages = false, loadingOlderMessages = false, olderMessagesError, onLoadOlderMessages,
 }: ChatViewProps) {
@@ -51,12 +55,11 @@ export default function ChatView({
     const navigationBarScrollDistance = useRef(0);
     const isUserScrolling = useRef(false);
     const composerRef = useRef<TextInput>(null);
-    const pendingFocus = useRef<string | null>(null);
+    const [reporting, setReporting] = useState<Message | null>(null);
     const [selected, setSelected] = useState<{ listKey: string; message: Message } | null>(null);
     const selectedMessage = selected?.listKey === listKey ? selected.message : null;
     useEffect(() => {
         setSelected(null);
-        pendingFocus.current = null;
         lastScrollOffset.current = null;
         navigationBarScrollDistance.current = 0;
         onNavigationBarVisibilityChange?.(true);
@@ -152,36 +155,40 @@ export default function ChatView({
                 ListEmptyComponent={emptyState}
             />
             <Composer wide={wide} {...composer} inputRef={composerRef} />
-            <Modal visible={Boolean(selectedMessage)} transparent animationType="fade" onRequestClose={() => setSelected(null)} onDismiss={() => {
-                if (pendingFocus.current === listKey) {
-                    pendingFocus.current = null;
-                    focusComposer();
-                }
-            }}>
-                <View style={styles.modal}>
-                    <Pressable style={StyleSheet.absoluteFill} onPress={() => setSelected(null)} accessibilityLabel="Close message actions" accessibilityRole="button" />
-                    <View style={styles.actionSheet}>
-                        <Pressable style={styles.action} accessibilityRole="button" accessibilityLabel="Reply to message" onPress={() => {
-                            if (selectedMessage) {
-                                onReply(selectedMessage);
-                                pendingFocus.current = listKey;
-                                if (Platform.OS !== 'ios') {
-                                    requestAnimationFrame(() => {
-                                        if (pendingFocus.current === listKey) {
-                                            pendingFocus.current = null;
-                                            focusComposer();
-                                        }
-                                    });
-                                }
-                            }
-                            setSelected(null);
-                        }}>
-                            <Icon name="reply" size={22} color={colors.text} />
-                            <Text style={styles.actionText}>Reply</Text>
-                        </Pressable>
-                    </View>
-                </View>
-            </Modal>
+            <BottomSheet visible={Boolean(selectedMessage)} onClose={() => setSelected(null)} label="message actions">
+                {(dismiss: (afterClose?: () => void) => void) => (
+                    <SheetActionList
+                        dismiss={dismiss}
+                        actions={[
+                            {
+                                label: 'Reply',
+                                icon: 'reply',
+                                onPress: () => {
+                                    if (selectedMessage) {
+                                        onReply(selectedMessage);
+                                        focusComposer();
+                                    }
+                                },
+                            },
+                            ...(selectedMessage?.own
+                                ? [{ label: 'Delete message', icon: 'delete', destructive: true }]
+                                : reportContextId ? [{
+                                    label: 'Report message',
+                                    icon: 'outlined-flag',
+                                    destructive: true,
+                                    onPress: () => setReporting(selectedMessage),
+                                }] : []),
+                        ]}
+                    />
+                )}
+            </BottomSheet>
+            <ReportContentSheet
+                visible={Boolean(reporting)}
+                targetType="MESSAGE"
+                targetId={reporting?.id}
+                contextId={reportContextId}
+                onClose={() => setReporting(null)}
+            />
         </View>
     );
 }
@@ -203,8 +210,4 @@ const createStyles = (colors: ThemeColors, wide: boolean) => StyleSheet.create({
     retryText: { color: colors.accent, fontSize: 13, fontWeight: '700', marginTop: 10 },
     olderMessages: { minHeight: 34, alignItems: 'center', justifyContent: 'center', paddingVertical: 10 },
     hiddenText: { opacity: 0 },
-    modal: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.5)' },
-    actionSheet: { backgroundColor: colors.surface, paddingHorizontal: 20, paddingTop: 10, paddingBottom: 30, borderTopLeftRadius: 16, borderTopRightRadius: 16 },
-    action: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 52 },
-    actionText: { color: colors.text, fontSize: 15, fontWeight: '600' },
 });

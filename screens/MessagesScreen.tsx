@@ -691,6 +691,7 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
                 messages={activeMessages}
                 onNavigationBarVisibilityChange={onNavigationBarVisibilityChange}
                 onReply={message => setReplySelection({ chatKey: activeChatKey, message })}
+                reportContextId={!direct ? server?.id : undefined}
                 title={direct ? (activeConversation ? directName : 'Select a conversation') : room?.name ?? 'Choose a circle'}
                 subtitle={direct ? activeConversation?.participant.username ?? '' : server && room ? `${server.name} · ${room.name}` : ''}
                 leading={direct ? (activeConversation ? { initials: getConversationInitials(activeConversation) } : undefined) : room ? 'hash' : undefined}

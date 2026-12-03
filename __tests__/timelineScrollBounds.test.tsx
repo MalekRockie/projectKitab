@@ -10,6 +10,7 @@ jest.mock('../services/storage/store/postStore', () => ({
     usePStore: (selector: (state: object) => unknown) => selector({ feeds: { foryou: [] } }),
 }));
 jest.mock('../components/posts/postComp', () => () => null);
+jest.mock('../components/posts/MutedPostNotice', () => () => null);
 jest.mock('../theme/useTheme', () => ({ useTheme: () => require('../theme/colors').lightColors }));
 
 it('passes the scrollable range to the home screen, including for short feeds', async () => {

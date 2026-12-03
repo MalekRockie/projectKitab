@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactTestRenderer, {act} from 'react-test-renderer';
-import {Modal, Platform} from 'react-native';
+import {Platform, Pressable} from 'react-native';
 import ChatView from '../components/messages/ChatView';
 import {Message} from '../services/messages/messageMapping';
 
@@ -10,20 +10,28 @@ jest.mock('../theme/useTheme', () => ({
   useTheme: () => require('../theme/colors').lightColors,
 }));
 jest.mock('react-native-vector-icons/MaterialIcons', () => 'Icon');
+jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0})}));
+jest.mock('../services/api/base', () => ({privateApi: {post: jest.fn().mockResolvedValue({data: {}})}}));
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,
   default: {View: require('react-native').View},
+  Easing: {in: () => ({}), out: () => ({}), cubic: {}},
+  interpolate: () => 1,
   runOnJS: (callback: unknown) => callback,
   useAnimatedStyle: (callback: () => unknown) => callback(),
   useSharedValue: (value: number) => require('react').useRef({value}).current,
   withSpring: (value: number) => value,
+  withTiming: (value: number, _: unknown, callback?: (finished: boolean) => void) => {
+    callback?.(true);
+    return value;
+  },
 }));
 jest.mock('react-native-gesture-handler', () => ({
   GestureDetector: 'GestureDetector',
   Gesture: {
     Pan: () => {
       const gesture: Record<string, any> = {};
-      ['enabled', 'onTouchesDown', 'activeOffsetX', 'failOffsetX', 'failOffsetY', 'onUpdate', 'onEnd', 'onFinalize'].forEach(name => {
+      ['enabled', 'onStart', 'onTouchesDown', 'activeOffsetX', 'failOffsetX', 'failOffsetY', 'onUpdate', 'onEnd', 'onFinalize'].forEach(name => {
         gesture[name] = (value: unknown) => {
           gesture[`${name}Value`] = value;
           return gesture;
@@ -119,12 +127,10 @@ describe('message reply interaction', () => {
     });
     await act(() => {
       renderer!.root
-        .findByProps({accessibilityLabel: 'Reply to message'})
+        .findByProps({accessibilityLabel: 'Reply'})
         .props.onPress();
     });
     expect(onReply).toHaveBeenCalledWith(message);
-    expect(mockFocus).not.toHaveBeenCalled();
-    await act(() => { renderer!.root.findByType(Modal).props.onDismiss(); });
     expect(mockFocus).toHaveBeenCalledTimes(1);
 
     await act(() => {
@@ -246,25 +252,46 @@ describe('message reply interaction', () => {
     expect(onVisibilityChange).not.toHaveBeenCalled();
   });
 
-  it('focuses after closing the reply menu on Android', async () => {
-    Object.defineProperty(Platform, 'OS', {value: 'android', configurable: true});
-    let frame: ((time: number) => void) | undefined;
-    jest.spyOn(global, 'requestAnimationFrame').mockImplementation(callback => {
-      frame = callback;
-      return 1;
+  it('offers a message report with the circle as context only when one is given', async () => {
+    const {privateApi} = require('../services/api/base');
+    const mount = async (reportContextId?: string) => {
+      let renderer: ReactTestRenderer.ReactTestRenderer;
+      await act(() => {
+        renderer = ReactTestRenderer.create(
+          <ChatView wide={false} listRef={null} listKey="chat" messages={[message]} title="Chat" subtitle="" emptyTitle="" emptyCopy="" onReply={jest.fn()} reportContextId={reportContextId} composer={{value: '', onChangeText: jest.fn(), onSend: jest.fn(), placeholder: 'Message'}} />,
+        );
+      });
+      await act(() => { renderer!.root.findByProps({accessibilityLabel: 'Sam: Hello. Message actions'}).props.onLongPress(); });
+      return renderer!;
+    };
+    const direct = await mount();
+    expect(direct.root.findAllByProps({accessibilityLabel: 'Report message'})).toHaveLength(0);
+    await act(() => { direct.unmount(); });
+
+    const circle = await mount('circle-1');
+    await act(() => { circle.root.findByProps({accessibilityLabel: 'Report message'}).props.onPress(); });
+    await act(() => { circle.root.findAllByType(Pressable).find(node => node.findAllByProps({children: 'Spam or scam'}).length > 0)!.props.onPress(); });
+    await act(async () => { await circle.root.findByProps({accessibilityLabel: 'Submit report'}).props.onPress(); });
+    expect(privateApi.post).toHaveBeenCalledWith('/api/p/v1/reports', {
+      target_type: 'MESSAGE',
+      target_id: 'original',
+      category: 'SPAM_SCAM',
+      context_id: 'circle-1',
     });
+    await act(() => { circle.unmount(); });
+  });
+
+  it('offers delete instead of report on the current user\'s own messages', async () => {
     let renderer: ReactTestRenderer.ReactTestRenderer;
     await act(() => {
       renderer = ReactTestRenderer.create(
-        <ChatView wide={false} listRef={null} listKey="chat" messages={[message]} title="Chat" subtitle="" emptyTitle="" emptyCopy="" onReply={jest.fn()} composer={{value: '', onChangeText: jest.fn(), onSend: jest.fn(), placeholder: 'Message'}} />,
+        <ChatView wide={false} listRef={null} listKey="chat" messages={[{...message, own: true}]} title="Chat" subtitle="" emptyTitle="" emptyCopy="" onReply={jest.fn()} reportContextId="circle-1" composer={{value: '', onChangeText: jest.fn(), onSend: jest.fn(), placeholder: 'Message'}} />,
       );
     });
     await act(() => { renderer!.root.findByProps({accessibilityLabel: 'Sam: Hello. Message actions'}).props.onLongPress(); });
-    await act(() => { renderer!.root.findByProps({accessibilityLabel: 'Reply to message'}).props.onPress(); });
-    expect(mockFocus).not.toHaveBeenCalled();
-    expect(frame).toBeDefined();
-    await act(() => { frame!(0); });
-    expect(mockFocus).toHaveBeenCalledTimes(1);
+    expect(renderer!.root.findByProps({accessibilityLabel: 'Delete message'})).toBeTruthy();
+    expect(renderer!.root.findAllByProps({accessibilityLabel: 'Report message'})).toHaveLength(0);
+    await act(() => { renderer!.unmount(); });
   });
 
   it('dismisses message actions on chat changes and shows reply context', async () => {
@@ -301,7 +328,7 @@ describe('message reply interaction', () => {
         .props.onLongPress();
     });
     expect(
-      renderer!.root.findByProps({accessibilityLabel: 'Reply to message'}),
+      renderer!.root.findByProps({accessibilityLabel: 'Reply'}),
     ).toBeTruthy();
     await act(() => {
       renderer!.update(<ChatView {...props} listKey="second" />);
@@ -310,7 +337,7 @@ describe('message reply interaction', () => {
       renderer!.update(<ChatView {...props} />);
     });
     expect(
-      renderer!.root.findAllByProps({accessibilityLabel: 'Reply to message'}),
+      renderer!.root.findAllByProps({accessibilityLabel: 'Reply'}),
     ).toHaveLength(0);
   });
 });

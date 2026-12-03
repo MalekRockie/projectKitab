@@ -10,6 +10,8 @@ import CommentItem from '../components/posts/CommentItem';
 import PostBlock from '../components/posts/PostBlock';
 import PostDetailActions from '../components/posts/PostDetailActions';
 import EmbeddedPost from '../components/posts/EmbeddedPost';
+import SharedPostGate from '../components/posts/SharedPostGate';
+import { useSharedRestriction } from '../hooks/useUserModeration';
 import PostOptionsMenu from '../components/posts/PostOptionsMenu';
 import { getPostShareInfo, normalizePostForDetail } from '../components/posts/postSharing';
 import ScreenHeader from '../components/common/ScreenHeader';
@@ -29,6 +31,7 @@ export const PostScreen = ({ route }) => {
     const updatePost = usePStore(state => state.updatePost);
 
     const { originalPost, isQuotePost, isPlainRepost, reposter } = getPostShareInfo(post);
+    const sharedRestriction = useSharedRestriction(post, originalPost);
     const displayPost = isPlainRepost && originalPost ? normalizePostForDetail(originalPost) : post;
     // 'gallery' → caption + grid layout. Anything else ('inline', missing,
     // etc.) → blocks render in original authored order, text/media interleaved.
@@ -94,6 +97,7 @@ export const PostScreen = ({ route }) => {
                                 </View>
                             ) : null}
 
+                            <SharedPostGate restriction={isPlainRepost ? sharedRestriction : null}>
                             <View style={styles.postHeader}>
                                 <Image
                                     source={displayPost.user_avatar ? { uri: displayPost.user_avatar } : require('../icons/avatar.png')}
@@ -117,13 +121,16 @@ export const PostScreen = ({ route }) => {
                                     {(displayPost.postblocks ?? []).map(renderBlock)}
                                 </View>
                             )}
+                            </SharedPostGate>
 
                             {isQuotePost ? (
-                                <EmbeddedPost
-                                    post={originalPost}
-                                    onPress={openOriginalPost}
-                                    accessibilityLabel="Open quoted post"
-                                />
+                                <SharedPostGate restriction={sharedRestriction}>
+                                    <EmbeddedPost
+                                        post={originalPost}
+                                        onPress={openOriginalPost}
+                                        accessibilityLabel="Open quoted post"
+                                    />
+                                </SharedPostGate>
                             ) : null}
 
                             <View style={styles.timestampContainer}>

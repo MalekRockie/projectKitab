@@ -12,6 +12,8 @@ import { useTheme } from '../../theme/useTheme';
 import { darkColors } from '../../theme/colors';
 import { openUserProfile } from '../../utils/profileNavigation';
 import EmbeddedPost from './EmbeddedPost';
+import SharedPostGate from './SharedPostGate';
+import { useSharedRestriction } from '../../hooks/useUserModeration';
 import { getPostShareInfo, normalizePostForDetail } from './postSharing';
 import RepostAction from './RepostAction';
 import CommentRestrictionSheet from './CommentRestrictionSheet';
@@ -133,7 +135,7 @@ const MediaGallery = ({ media, style, onPressItem, styles }) => {
     );
 };
 
-const PostComponent = memo(({ postId, onRemoveBookmark }) => {
+const PostComponent = memo(({ postId, onRemoveBookmark, onMuted }) => {
     const colors = useTheme();
     const isDark = colors === darkColors;
 
@@ -216,6 +218,9 @@ const PostComponent = memo(({ postId, onRemoveBookmark }) => {
     };
     const goToPost = () => navigation.navigate('MainApp', { screen: 'PostScreen', params: { post } });
 
+    const shareInfo = getPostShareInfo(post);
+    const sharedRestriction = useSharedRestriction(post, shareInfo.originalPost);
+
     if (!post) return null;
 
     const { originalPost, isQuotePost, isPlainRepost, reposter } = getPostShareInfo(post);
@@ -293,6 +298,7 @@ const PostComponent = memo(({ postId, onRemoveBookmark }) => {
                         </View>
                     ) : null}
 
+                    <SharedPostGate restriction={isPlainRepost ? sharedRestriction : null}>
                     <View style={styles.postHeader}>
                         <View style={styles.postHeaderInfo}>
                             <Pressable onPress={event => handleOpenDisplayProfile(event, displayPost)} accessibilityRole="button">
@@ -300,7 +306,7 @@ const PostComponent = memo(({ postId, onRemoveBookmark }) => {
                             </Pressable>
                             <Text style={styles.timestamp}> · {formatRelativeTime(displayPost.createdAt)}</Text>
                         </View>
-                        <PostOptionsMenu post={displayPost} />
+                        <PostOptionsMenu post={displayPost} onMuted={onMuted} />
                     </View>
 
                     <View>
@@ -337,13 +343,16 @@ const PostComponent = memo(({ postId, onRemoveBookmark }) => {
                             </Text>
                         </View>
                     )}
+                    </SharedPostGate>
 
                     {isQuotePost ? (
-                        <EmbeddedPost
-                            post={originalPost}
-                            onPress={openOriginalPost}
-                            accessibilityLabel="Open quoted post"
-                        />
+                        <SharedPostGate restriction={sharedRestriction}>
+                            <EmbeddedPost
+                                post={originalPost}
+                                onPress={openOriginalPost}
+                                accessibilityLabel="Open quoted post"
+                            />
+                        </SharedPostGate>
                     ) : null}
                     <CommentRestrictionSheet
                         visible={restrictionVisible}

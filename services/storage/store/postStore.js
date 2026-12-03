@@ -64,7 +64,7 @@ const enrichPost = (postId, entities) => {
         return null;
     }
 
-    const cacheKey = `${postId}-${post.likesCount}-${post.commentCount}-${post.isLiked}-${post.isBookmarked}-${post.editedAt}-${post.layout_mode}`;
+    const cacheKey = `${postId}-${post.likesCount}-${post.commentCount}-${post.isLiked}-${post.isBookmarked}-${post.editedAt}-${post.layout_mode}-${post.shared_post_muted}-${post.shared_post_blocked}`;
     if (enrichedPostsCache.has(cacheKey)) {
         return enrichedPostsCache.get(cacheKey);
     }

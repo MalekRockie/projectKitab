@@ -7,6 +7,7 @@ import { getCommentReplies } from '../../services/api/feed/post/post';
 import { useTheme } from '../../theme/useTheme';
 import { darkColors } from '../../theme/colors';
 import { openUserProfile } from '../../utils/profileNavigation';
+import ReportContentSheet from './ReportContentSheet';
 
 import { getBlockType } from '../../utils/postBlocks';
 
@@ -31,6 +32,7 @@ const getTimeAgo = (dateString) => {
 // `post` is optional: without it the comment is shown but can't open its thread.
 const CommentItem = React.memo(({ comment, post, onRemoveBookmark }) => {
     const [isPressed, setIsPressed] = useState(false);
+    const [reportVisible, setReportVisible] = useState(false);
     const pressTimer = useRef(null);
     const navigation = useNavigation();
     const colors = useTheme();
@@ -88,6 +90,7 @@ const CommentItem = React.memo(({ comment, post, onRemoveBookmark }) => {
     };
 
     return (
+        <>
         <Pressable
             android_disableSound={true}
             onPressIn={() => {
@@ -114,6 +117,17 @@ const CommentItem = React.memo(({ comment, post, onRemoveBookmark }) => {
                         <Text style={styles.username}>{comment.user?.username}</Text>
                     </Pressable>
                     <Text style={styles.timestamp}> • {getTimeAgo(comment.created_at)}</Text>
+                    <Pressable
+                        onPress={event => {
+                            event.stopPropagation();
+                            setReportVisible(true);
+                        }}
+                        style={styles.reportButton}
+                        accessibilityRole="button"
+                        accessibilityLabel="Report comment"
+                    >
+                        <Icon name="more-vert" size={20} color={colors.textSecondary} />
+                    </Pressable>
                 </View>
 
                 {(comment.blocks ?? []).map(renderBlock)}
@@ -170,6 +184,13 @@ const CommentItem = React.memo(({ comment, post, onRemoveBookmark }) => {
                 </View>
             </View>
         </Pressable>
+        <ReportContentSheet
+            visible={reportVisible}
+            targetType="COMMENT"
+            targetId={comment.id ?? comment.comment_id}
+            onClose={() => setReportVisible(false)}
+        />
+        </>
     );
 });
 
@@ -206,6 +227,10 @@ const createStyles = (colors) => StyleSheet.create({
     timestamp: {
         color: colors.textSecondary,
         fontSize: 13,
+    },
+    reportButton: {
+        marginLeft: 'auto',
+        padding: 4,
     },
     content: {
         marginBottom: 8,
