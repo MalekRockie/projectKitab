@@ -3,7 +3,7 @@ import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, Vi
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../../theme/useTheme';
 import { ThemeColors } from '../../theme/colors';
-import { Message } from '../../services/messages/messageMapping';
+import { Message, getGroupedMessageIds } from '../../services/messages/messageMapping';
 import Avatar, { AVATAR_TINTS } from './Avatar';
 import Composer, { ComposerProps } from './Composer';
 import MessageItem from './MessageItem';
@@ -74,10 +74,11 @@ export default function ChatView({
         focusComposer();
     }, [focusComposer, onReply]);
     const messagesById = useMemo(() => new Map(messages.map(message => [message.id, message])), [messages]);
+    const groupedIds = useMemo(() => getGroupedMessageIds(messages), [messages]);
     const openActions = useCallback((message: Message) => setSelected({ listKey, message }), [listKey]);
     const renderMessage = useCallback(({ item }: { item: Message }) => (
-        <MessageItem message={item} onPressAvatar={onPressAvatar} onReply={item.id.startsWith('pending-') ? undefined : openActions} onSwipeReply={item.id.startsWith('pending-') ? undefined : handleSwipeReply} replyTo={item.replyToMessageId ? messagesById.get(item.replyToMessageId) : undefined} />
-    ), [handleSwipeReply, messagesById, onPressAvatar, openActions]);
+        <MessageItem message={item} grouped={groupedIds.has(item.id)} onPressAvatar={onPressAvatar} onReply={item.id.startsWith('pending-') ? undefined : openActions} onSwipeReply={item.id.startsWith('pending-') ? undefined : handleSwipeReply} replyTo={item.replyToMessageId ? messagesById.get(item.replyToMessageId) : undefined} />
+    ), [groupedIds, handleSwipeReply, messagesById, onPressAvatar, openActions]);
     const handleEndReached = useCallback(() => {
         if (historyScrollArmed.current && hasOlderMessages && !loadingOlderMessages) {
             historyScrollArmed.current = false;

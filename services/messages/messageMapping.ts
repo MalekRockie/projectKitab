@@ -1,7 +1,31 @@
 import { Conversation, ConversationMessage } from '../api/messages/conversations';
 import { CircleChannelMessage } from '../api/messages/circles';
 
-export type Message = { id: string; author: string; body: string; time: string; own?: boolean; senderId?: string; replyToMessageId?: string | null };
+export type Message = { id: string; author: string; body: string; time: string; own?: boolean; senderId?: string; createdAt?: string; replyToMessageId?: string | null };
+
+export const MESSAGE_RUN_WINDOW_MS = 10 * 60 * 1000;
+
+// A run is consecutive messages from one sender; it ends once a message is 10 minutes after the run's first one.
+export function getGroupedMessageIds(messages: Message[]) {
+    const grouped = new Set<string>();
+    let runStart: Message | null = null;
+    for (const message of messages) {
+        const sender = (item: Message) => item.senderId ?? (item.own ? 'own' : item.author);
+        const start = runStart ? Date.parse(runStart.createdAt ?? '') : NaN;
+        const current = Date.parse(message.createdAt ?? '');
+        const continues = runStart !== null
+            && !message.replyToMessageId
+            && sender(runStart) === sender(message)
+            && current >= start
+            && current - start < MESSAGE_RUN_WINDOW_MS;
+        if (continues) {
+            grouped.add(message.id);
+        } else {
+            runStart = message;
+        }
+    }
+    return grouped;
+}
 
 export function createMessageSendEvent(destination: { channel_id: string } | { conversation_id: string }, content: string, replyToMessageId?: string) {
     return {
@@ -26,6 +50,7 @@ export function mapConversationMessage(message: ConversationMessage, conversatio
         author: own ? 'You' : conversation ? getConversationName(conversation) : 'Participant',
         body: message.is_deleted ? 'This message was deleted.' : message.content,
         time: formatMessageTime(message.created_at),
+        createdAt: message.created_at,
         own,
         replyToMessageId: message.reply_to_message_id,
     };
@@ -80,7 +105,9 @@ export function findIncomingCircleChannelMessage(frame: unknown): CircleChannelM
         const value = candidate as Record<string, unknown>;
         const id = value.id ?? value.message_id;
         const channelId = value.channel_id ?? value.channelId;
-        const sender = value.sender;
+        const senderId = value.sender_id ?? value.senderId;
+        // Older servers only send sender_id, so fall back to a bare sender rather than dropping the frame.
+        const sender = value.sender ?? (senderId ? { user_id: senderId } : undefined);
         const content = value.content;
         if (
             id

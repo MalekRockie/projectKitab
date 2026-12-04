@@ -8,7 +8,7 @@ import { ThemeColors } from '../../theme/colors';
 import { Message } from '../../services/messages/messageMapping';
 import Avatar, { AVATAR_TINTS } from './Avatar';
 
-function MessageItem({ message, onPressAvatar, onReply, onSwipeReply, replyTo }: { message: Message; onPressAvatar?: (message: Message) => void; onReply?: (message: Message) => void; onSwipeReply?: (message: Message) => void; replyTo?: Message }) {
+function MessageItem({ message, onPressAvatar, onReply, onSwipeReply, replyTo, grouped = false }: { grouped?: boolean; message: Message; onPressAvatar?: (message: Message) => void; onReply?: (message: Message) => void; onSwipeReply?: (message: Message) => void; replyTo?: Message }) {
     const colors = useTheme();
     const { width } = useWindowDimensions();
     const styles = useMemo(() => createStyles(colors), [colors]);
@@ -37,18 +37,18 @@ function MessageItem({ message, onPressAvatar, onReply, onSwipeReply, replyTo }:
         .onFinalize(() => { translateX.value = withSpring(0); });
 
     return (
-        <View style={styles.rowContainer}>
+        <View style={[styles.rowContainer, grouped && styles.groupedContainer]}>
             <Animated.View style={[styles.swipeIcon, replyAnimation]} pointerEvents="none">
                 <Icon name="reply" size={22} color={colors.accent} />
             </Animated.View>
             <GestureDetector gesture={swipe}>
-                <Animated.View style={[styles.row, rowAnimation]}>
+                <Animated.View style={[styles.row, grouped && styles.groupedRow, rowAnimation]}>
                     {pressed ? <View testID="message-highlight" pointerEvents="none" style={[StyleSheet.absoluteFill, styles.pressed]} /> : null}
-                    {onPressAvatar ? (
+                    {grouped ? <View style={styles.avatarSpacer} /> : onPressAvatar ? (
                         <Pressable onPress={() => onPressAvatar(message)} accessibilityRole="button" accessibilityLabel={`View ${message.author}'s profile`}>{avatar}</Pressable>
                     ) : avatar}
                     <Pressable
-                        style={styles.content}
+                        style={[styles.content, grouped && styles.groupedContent]}
                         onPressIn={() => setPressed(true)}
                         onPressOut={() => setPressed(false)}
                         onLongPress={onReply ? () => onReply(message) : undefined}
@@ -63,10 +63,12 @@ function MessageItem({ message, onPressAvatar, onReply, onSwipeReply, replyTo }:
                                 <Text style={styles.replyText} numberOfLines={1}>{replyTo ? `${replyTo.author}: ${replyTo.body}` : 'Original message unavailable'}</Text>
                             </View>
                         ) : null}
-                        <View style={styles.meta}>
-                            <Text style={[styles.author, message.own && styles.ownAuthor]}>{message.author}</Text>
-                            <Text style={styles.time}>{message.time}</Text>
-                        </View>
+                        {grouped ? null : (
+                            <View style={styles.meta}>
+                                <Text style={[styles.author, message.own && styles.ownAuthor]}>{message.author}</Text>
+                                <Text style={styles.time}>{message.time}</Text>
+                            </View>
+                        )}
                         <Text style={styles.text}>{message.body}</Text>
                     </Pressable>
                 </Animated.View>
@@ -79,6 +81,11 @@ export default memo(MessageItem);
 
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
     rowContainer: { marginBottom: 13 },
+    // Cancels the previous row's 13px margin and 4px padding so a grouped message sits one line-height below the last, like a wrapped line.
+    groupedContainer: { marginTop: -17 },
+    groupedRow: { paddingTop: 0 },
+    groupedContent: { paddingTop: 0 },
+    avatarSpacer: { width: 38 },
     row: { flexDirection: 'row', alignItems: 'flex-start', gap: 11, padding: 4, marginHorizontal: -4, borderRadius: 4 },
     pressed: { backgroundColor: colors.text, opacity: 0.06, borderRadius: 4 },
     swipeIcon: { position: 'absolute', right: 4, top: 8 },

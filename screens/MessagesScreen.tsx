@@ -69,6 +69,7 @@ function mapCircleChannelMessage(message: CircleChannelMessage, currentUserId: s
         author: own ? 'You' : senderName,
         body: message.is_deleted ? 'This message was deleted.' : message.content,
         time: formatMessageTime(message.created_at),
+        createdAt: message.created_at,
         own,
         senderId: message.sender.user_id,
         replyToMessageId: message.reply_to_message_id,
@@ -607,6 +608,7 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
                 author: 'You',
                 body,
                 time: formatMessageTime(createdAt),
+                createdAt,
                 own: true,
                 replyToMessageId: replyTo?.id,
             };
@@ -635,6 +637,7 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
                 author: 'You',
                 body,
                 time: formatMessageTime(createdAt),
+                createdAt,
                 own: true,
                 replyToMessageId: replyTo?.id,
             };
