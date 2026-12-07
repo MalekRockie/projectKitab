@@ -88,8 +88,9 @@ privateApi.interceptors.response.use(
             isRefreshing = false;
         }
     }
+    return Promise.reject(error);
 });
 
 
 
-export default publicApi;
+export default publicApi;

@@ -4,7 +4,7 @@ import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../../theme/useTheme';
 import { ThemeColors } from '../../theme/colors';
 
-// Attachment actions aren't wired up yet; they're placeholders for upcoming post features.
+// Only photo and video are wired up so far; the rest are placeholders for upcoming post features.
 const ACTIONS = [
     { icon: 'image', label: 'Add photo' },
     { icon: 'videocam', label: 'Add video' },

@@ -19,6 +19,7 @@ import RepostAction from './RepostAction';
 import CommentRestrictionSheet from './CommentRestrictionSheet';
 import PostOptionsMenu from './PostOptionsMenu';
 import { getBlockType } from '../../utils/postBlocks';
+import { resolveMediaUrl } from '../../services/api/media';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -225,7 +226,10 @@ const PostComponent = memo(({ postId, onRemoveBookmark, onMuted }) => {
 
     const { originalPost, isQuotePost, isPlainRepost, reposter } = getPostShareInfo(post);
     const displayPost = isPlainRepost && originalPost ? normalizePostForDetail(originalPost) : post;
-    const displayBlocks = displayPost.postblocks ?? [];
+    const displayBlocks = (displayPost.postblocks ?? []).map(block => {
+        const type = block.blockType ?? block.block_type;
+        return type === 'image' || type === 'video' ? { ...block, content: resolveMediaUrl(block.content) } : block;
+    });
     const textBlocks = displayBlocks.filter(b => getBlockType(b) === 'text');
     const mediaBlocks = displayBlocks.filter(b => getBlockType(b) === 'image' || getBlockType(b) === 'video');
     const imageBlocks = mediaBlocks.filter(b => getBlockType(b) === 'image');
