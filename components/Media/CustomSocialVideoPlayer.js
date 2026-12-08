@@ -4,6 +4,7 @@ import {
 } from 'react-native';
 import Video from 'react-native-video';
 import Icon from 'react-native-vector-icons/MaterialIcons';
+import { getBlockThumbnailUrl } from '../../utils/postBlocks';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -139,6 +140,8 @@ const CustomSocialVideoPlayer = ({ block, post, forceFullscreenUI = false, isEmb
         <Video
             ref={videoRef}
             source={{ uri: block.content }}
+            poster={getBlockThumbnailUrl(block) || undefined}
+            posterResizeMode="cover"
             style={showFullscreenUI ? styles.fullscreenVideo : styles.inlineVideo}
             resizeMode="cover"
             paused={!isPlaying || !isReadyToPlay} 

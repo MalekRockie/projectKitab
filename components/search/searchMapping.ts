@@ -1,6 +1,15 @@
 import { PostCard } from '../../services/api/search/search';
 
 // Converts a search card to the feed-shaped post PostScreen/CommentScreen expect.
+const toFeedBlocks = (card: PostCard) =>
+    card.blocks.map(block => ({
+        id: block.id,
+        block_type: block.kind,
+        content: block.content,
+        display_order: block.display_order,
+        media: card.media?.find(item => item.id === block.media_id),
+    }));
+
 export function toFeedPost(card: PostCard) {
     return {
         id: card.id,
@@ -12,12 +21,7 @@ export function toFeedPost(card: PostCard) {
         can_comment: card.can_comment,
         created_at: card.created_at,
         layout_mode: 'inline',
-        postblocks: card.blocks.map(block => ({
-            id: block.id,
-            block_type: block.kind,
-            content: block.content,
-            display_order: block.display_order,
-        })),
+        postblocks: toFeedBlocks(card),
     };
 }
 
@@ -28,12 +32,7 @@ export function toFeedComment(card: PostCard) {
         user_id: card.author.id,
         user: { id: card.author.id, username: card.author.handle },
         created_at: card.created_at,
-        blocks: card.blocks.map(block => ({
-            id: block.id,
-            block_type: block.kind,
-            content: block.content,
-            display_order: block.display_order,
-        })),
+        blocks: toFeedBlocks(card),
     };
 }
 

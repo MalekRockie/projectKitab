@@ -44,6 +44,7 @@ const normalizePosts = (postsArray) => {
                 content: block.content,
                 displayOrder: block.display_order,
                 createdAt: block.created_at,
+                media: block.media,
                 postId: post.id,
                 };
             });

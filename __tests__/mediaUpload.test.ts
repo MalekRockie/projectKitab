@@ -1,8 +1,10 @@
 import { privateApi } from '../services/api/base';
 import { createPost } from '../services/api/feed/post/createPost';
-import { getMediaKind, normalizeMimeType, resolveMediaUrl, uploadMedia } from '../services/api/media';
+import { createThumbnail } from 'react-native-create-thumbnail';
+import { getMediaKind, getVideoPreviewFrame, normalizeMimeType, resolveMediaUrl, uploadMedia } from '../services/api/media';
 
 jest.mock('../services/api/base', () => ({ privateApi: { post: jest.fn() } }));
+jest.mock('react-native-create-thumbnail', () => ({ createThumbnail: jest.fn() }));
 jest.mock('../config/env', () => ({ API_BASE_URL: 'http://api.test:8080' }));
 
 const uploaded = { media_id: 'm1', url: '/local-media/m1', mime_type: 'image/png', file_size_bytes: 1, width: 1, height: 1 };
@@ -48,4 +50,15 @@ it('sends uploaded media as image/video blocks after the text block', async () =
 
 it('treats the picker\'s image/jpg as JPEG', () => {
     expect(getMediaKind(normalizeMimeType('image/jpg'))).toBe('image');
+});
+
+it('takes the preview frame at 750ms, or the first frame for shorter videos', async () => {
+    jest.mocked(createThumbnail).mockResolvedValue({ path: 'file:///t.jpg' } as any);
+    await expect(getVideoPreviewFrame('file:///v.mp4', 5)).resolves.toBe('file:///t.jpg');
+    expect(createThumbnail).toHaveBeenLastCalledWith({ url: '/v.mp4', timeStamp: 750 });
+    await getVideoPreviewFrame('file:///v.mp4', 0.5);
+    expect(createThumbnail).toHaveBeenLastCalledWith({ url: '/v.mp4', timeStamp: 0 });
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    jest.mocked(createThumbnail).mockRejectedValueOnce(new Error('x'));
+    await expect(getVideoPreviewFrame('file:///v.mp4', 5)).resolves.toBeNull();
 });

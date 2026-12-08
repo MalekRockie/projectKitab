@@ -9,13 +9,16 @@ import OptionDropdown from '../components/composer/OptionDropdown';
 import ComposerToolbar from '../components/composer/ComposerToolbar';
 import { COMMENT_OPTIONS, VISIBILITY_OPTIONS } from '../components/composer/composerOptions';
 import { CommentPermission, PostVisibility, createPost } from '../services/api/feed/post/createPost';
-import { UploadedMedia, getMediaKind, getUploadErrorMessage, normalizeMimeType, resolveMediaUrl, uploadMedia } from '../services/api/media';
+import { UploadedMedia, getMediaKind, getUploadErrorMessage, getVideoPreviewFrame, normalizeMimeType, resolveMediaUrl, uploadMedia } from '../services/api/media';
 import { useCUserStore } from '../services/storage/store/cUserStore';
 import { useTheme } from '../theme/useTheme';
 import { ThemeColors } from '../theme/colors';
+import { getBlockAspectRatio } from '../utils/postBlocks';
 
 const CHAR_LIMIT = 1000;
 const MAX_ATTACHMENTS = 4;
+const AVATAR_SIZE = 44;
+const COMPOSE_GAP = 12;
 
 export function CreatePostScreen() {
     const colors = useTheme();
@@ -32,6 +35,7 @@ export function CreatePostScreen() {
     const [posting, setPosting] = useState(false);
     const [attachments, setAttachments] = useState<UploadedMedia[]>([]);
     const [uploading, setUploading] = useState(0);
+    const [previews, setPreviews] = useState<Record<string, string>>({});
     const submitting = useRef(false);
 
     const remaining = CHAR_LIMIT - text.length;
@@ -81,6 +85,12 @@ export function CreatePostScreen() {
                 try {
                     const uploaded = await uploadMedia({ uri: asset.uri!, name: asset.fileName ?? `upload.${type.split('/')[1]}`, type });
                     setAttachments(current => [...current, uploaded]);
+                    if (getMediaKind(type) === 'video') {
+                        const frame = await getVideoPreviewFrame(asset.uri!, asset.duration);
+                        if (frame) {
+                            setPreviews(current => ({ ...current, [uploaded.media_id]: frame }));
+                        }
+                    }
                 } catch (error: any) {
                     console.log('Media upload failed:', error?.response?.status, error?.response?.data ?? error?.message);
                     failures.push(getUploadErrorMessage(error));
@@ -142,7 +152,7 @@ export function CreatePostScreen() {
                 <View style={styles.composeRow}>
                     {profilePic
                         ? <Image source={{ uri: profilePic }} style={styles.avatar} />
-                        : <Avatar initials={(displayName || username || '?').slice(0, 2).toUpperCase()} tint={AVATAR_TINTS.own} size={44} />}
+                        : <Avatar initials={(displayName || username || '?').slice(0, 2).toUpperCase()} tint={AVATAR_TINTS.own} size={AVATAR_SIZE} />}
                     <View style={styles.composeBody}>
                         <View style={styles.pills}>
                             <OptionDropdown options={VISIBILITY_OPTIONS} selected={visibility} onSelect={setVisibility} accessibilityLabel="Who can see this post" />
@@ -162,21 +172,31 @@ export function CreatePostScreen() {
                         />
                         {(attachments.length > 0 || uploading > 0) && (
                             <View style={styles.attachments}>
-                                {attachments.map(item => (
-                                    <View key={item.media_id} style={[styles.attachment, single && styles.attachmentSingle]}>
-                                        {getMediaKind(item.mime_type) === 'image'
-                                            ? <Image source={{ uri: resolveMediaUrl(item.url) }} style={styles.attachmentImage} />
-                                            : <Icon name="videocam" size={28} color={colors.textSecondary} />}
-                                        <Pressable
-                                            style={styles.removeAttachment}
-                                            onPress={() => setAttachments(current => current.filter(entry => entry.media_id !== item.media_id))}
-                                            accessibilityRole="button"
-                                            accessibilityLabel="Remove attachment"
-                                        >
-                                            <Icon name="close" size={14} color="#fff" />
-                                        </Pressable>
-                                    </View>
-                                ))}
+                                {attachments.map(item => {
+                                    const aspectRatio = getMediaKind(item.mime_type) === 'video' ? getBlockAspectRatio(item) : null;
+                                    return (
+                                        <View key={item.media_id} style={[styles.attachment, single && styles.attachmentSingle, aspectRatio != null && Number.isFinite(aspectRatio) && aspectRatio > 0 && { aspectRatio }]}>
+                                            {getMediaKind(item.mime_type) === 'image'
+                                                ? <Image source={{ uri: resolveMediaUrl(item.url) }} style={styles.attachmentImage} />
+                                                : previews[item.media_id]
+                                                    ? <Image source={{ uri: previews[item.media_id] }} style={styles.attachmentImage} />
+                                                    : <Icon name="videocam" size={28} color={colors.textSecondary} />}
+                                            {getMediaKind(item.mime_type) === 'video' && previews[item.media_id] && (
+                                                <View style={styles.playBadge} pointerEvents="none">
+                                                    <Icon name="play-arrow" size={22} color="#fff" />
+                                                </View>
+                                            )}
+                                            <Pressable
+                                                style={styles.removeAttachment}
+                                                onPress={() => setAttachments(current => current.filter(entry => entry.media_id !== item.media_id))}
+                                                accessibilityRole="button"
+                                                accessibilityLabel="Remove attachment"
+                                            >
+                                                <Icon name="close" size={14} color="#fff" />
+                                            </Pressable>
+                                        </View>
+                                    );
+                                })}
                                 {Array.from({ length: uploading }, (_, index) => (
                                     <View key={`uploading-${index}`} style={[styles.attachment, single && styles.attachmentSingle]}>
                                         <ActivityIndicator color={colors.accent} />
@@ -216,14 +236,15 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     postTextActive: { color: colors.background },
     scroll: { flex: 1 },
     content: { flexGrow: 1 },
-    composeRow: { flexDirection: 'row', gap: 12, padding: 16 },
-    avatar: { width: 44, height: 44, borderRadius: 22 },
+    composeRow: { flexDirection: 'row', gap: COMPOSE_GAP, padding: 16 },
+    avatar: { width: AVATAR_SIZE, height: AVATAR_SIZE, borderRadius: AVATAR_SIZE / 2 },
     composeBody: { flex: 1 },
     pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
-    attachments: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
+    attachments: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: 8, marginTop: 12, marginLeft: -(AVATAR_SIZE + COMPOSE_GAP) / 2, marginRight: (AVATAR_SIZE + COMPOSE_GAP) / 2 },
     attachment: { width: '48.5%', aspectRatio: 1, borderRadius: 12, backgroundColor: colors.iconBg, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
     attachmentSingle: { width: '100%', aspectRatio: 4 / 3 },
     attachmentImage: { width: '100%', height: '100%' },
+    playBadge: { position: 'absolute', width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' },
     removeAttachment: { position: 'absolute', top: 4, right: 4, width: 20, height: 20, borderRadius: 10, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center' },
     input: { minHeight: 120, padding: 0, fontSize: 18, lineHeight: 26, color: colors.text },
 });

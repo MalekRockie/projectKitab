@@ -58,3 +58,23 @@ export function getUploadErrorMessage(error: any): string {
     if (error?.message && !error?.request) return error.message;
     return 'Could not reach the server. Check your connection and try again.';
 }
+
+export const PREVIEW_FRAME_MS = 750;
+
+// Local-only preview for the composer. Uses the frame at 750ms, or the first
+// frame when the video is shorter than that. Returns null if it can't be read.
+export async function getVideoPreviewFrame(uri: string, durationSeconds?: number): Promise<string | null> {
+    const durationMs = (durationSeconds ?? 0) * 1000;
+    const timeStamp = durationMs > PREVIEW_FRAME_MS ? PREVIEW_FRAME_MS : 0;
+    try {
+        // Required lazily: the library throws on import when the native module isn't in the build.
+        const { createThumbnail } = require('react-native-create-thumbnail');
+        // The iOS implementation treats non-http urls as plain paths, so "file://" must be removed.
+        const url = decodeURIComponent(uri.replace(/^file:\/\//, ''));
+        const { path } = await createThumbnail({ url, timeStamp });
+        return path;
+    } catch (error) {
+        console.log('Video preview frame failed:', error);
+        return null;
+    }
+}

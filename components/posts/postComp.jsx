@@ -18,7 +18,7 @@ import { getPostShareInfo, normalizePostForDetail } from './postSharing';
 import RepostAction from './RepostAction';
 import CommentRestrictionSheet from './CommentRestrictionSheet';
 import PostOptionsMenu from './PostOptionsMenu';
-import { getBlockType } from '../../utils/postBlocks';
+import { getBlockThumbnailUrl, getBlockType } from '../../utils/postBlocks';
 import { resolveMediaUrl } from '../../services/api/media';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -228,7 +228,12 @@ const PostComponent = memo(({ postId, onRemoveBookmark, onMuted }) => {
     const displayPost = isPlainRepost && originalPost ? normalizePostForDetail(originalPost) : post;
     const displayBlocks = (displayPost.postblocks ?? []).map(block => {
         const type = block.blockType ?? block.block_type;
-        return type === 'image' || type === 'video' ? { ...block, content: resolveMediaUrl(block.content) } : block;
+        if (type === 'video') {
+            const mediaItem = (displayPost.media ?? []).find(item => item.id === (block.mediaId ?? block.media_id));
+            const thumbnail = getBlockThumbnailUrl(block) || mediaItem?.thumbnail_url || null;
+            return { ...block, content: resolveMediaUrl(block.content), thumbnailUrl: thumbnail ? resolveMediaUrl(thumbnail) : null };
+        }
+        return type === 'image' ? { ...block, content: resolveMediaUrl(block.content) } : block;
     });
     const textBlocks = displayBlocks.filter(b => getBlockType(b) === 'text');
     const mediaBlocks = displayBlocks.filter(b => getBlockType(b) === 'image' || getBlockType(b) === 'video');

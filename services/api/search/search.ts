@@ -18,7 +18,7 @@ export type SearchBlock = {
   media_id?: string;
 };
 
-export type SearchMedia = { id: string; author_id: string; url: string };
+export type SearchMedia = { id: string; author_id: string; url: string; thumbnail_url?: string | null };
 
 type CardBase = { id: string; restriction: string; author: SearchAuthor };
 

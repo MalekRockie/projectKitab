@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../../theme/useTheme';
-import { getBlockType } from '../../utils/postBlocks';
+import { getBlockThumbnailUrl, getBlockType } from '../../utils/postBlocks';
 
 const EmbeddedPost = ({ post, onPress, compact = true, embedded = true, accessibilityLabel = 'Open embedded post' }) => {
     const colors = useTheme();
@@ -53,6 +53,9 @@ const EmbeddedPost = ({ post, onPress, compact = true, embedded = true, accessib
                     <Image source={{ uri: media.content }} style={styles.media} resizeMode="cover" />
                 ) : (
                     <View style={[styles.media, styles.video]}>
+                        {getBlockThumbnailUrl(media) ? (
+                            <Image source={{ uri: getBlockThumbnailUrl(media) }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+                        ) : null}
                         <Icon name="play-circle-filled" size={40} color="#FFFFFF" />
                         <Text style={styles.videoText}>Video</Text>
                     </View>
