@@ -1,5 +1,5 @@
 // src/components/Media/GalleryViewer.js
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
     View, Text, Image, StyleSheet, Dimensions, Pressable 
 } from 'react-native';
@@ -15,14 +15,17 @@ import Animated, {
 } from 'react-native-reanimated';
 import { PanGestureHandler } from 'react-native-gesture-handler'; // Might have to change to V2 later
 import Icon from 'react-native-vector-icons/MaterialIcons';
-import Video from 'react-native-video';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import GalleryVideo from './GalleryVideo';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
-const GalleryViewer = ({ mediaBlocks, initialIndex, post, onClose }) => {
+const GalleryViewer = ({ mediaBlocks, initialIndex, onClose }) => {
     const [currentIndex, setCurrentIndex] = useState(initialIndex >= 0 ? initialIndex : 0);
-    const pagerRef = useRef(null);
-    const [isVideoPlaying, setIsVideoPlaying] = useState(false);
+    const [isSeeking, setIsSeeking] = useState(false);
+    const [controlsVisible, setControlsVisible] = useState(true);
+    const insets = useSafeAreaInsets();
+    const toggleControls = () => setControlsVisible(visible => !visible);
     
     // Animation values for swipe-down
     const translateX = useSharedValue(0);
@@ -34,7 +37,7 @@ const GalleryViewer = ({ mediaBlocks, initialIndex, post, onClose }) => {
 
     useEffect(() => {
         translateY.value = withSpring(0, { damping: 20, stiffness: 200 });
-    }, []);
+    }, [translateY]);
     // This is the only way to reliably negotiate touch priority with native pagers like PagerView.
 const gestureHandler = useAnimatedGestureHandler({
     onActive: (event) => {
@@ -81,7 +84,7 @@ const animatedContainerStyle = useAnimatedStyle(() => {
 
     const handlePageScroll = (e) => {
         setCurrentIndex(e.nativeEvent.position);
-        setIsVideoPlaying(false);
+        setIsSeeking(false);
     };
 
     return (
@@ -91,22 +94,25 @@ const animatedContainerStyle = useAnimatedStyle(() => {
             
             <PanGestureHandler 
                 onGestureEvent={gestureHandler}
+                enabled={!isSeeking}
                 activeOffsetY={[-20, 20]} 
                 failOffsetX={[-10, 10]} 
             >
                 <Animated.View style={[styles.contentContainer, animatedContainerStyle]}>
                     
                     {/* Close Button */}
-                    <Pressable style={styles.closeButton} onPress={onClose}>
-                        <Icon name="close" size={28} color="#fff" />
-                    </Pressable>
+                    {controlsVisible && (
+                        <Pressable style={styles.closeButton} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close gallery">
+                            <Icon name="close" size={28} color="#fff" />
+                        </Pressable>
+                    )}
 
                     {/* Horizontal PagerView */}
                     <PagerView
-                        ref={pagerRef}
                         style={styles.pager}
                         initialPage={initialIndex}
                         onPageSelected={handlePageScroll}
+                        scrollEnabled={!isSeeking}
                     >
                         {mediaBlocks.map((item, index) => {
                             const blockType = item.blockType || item.block_type;
@@ -114,27 +120,15 @@ const animatedContainerStyle = useAnimatedStyle(() => {
                                 <View key={item.id} style={styles.slide}>
                                     {blockType === 'video' ? (
                                         <View style={styles.mediaContainer}>
-                                            <Video
-                                                source={{ uri: item.content }}
-                                                style={styles.video}
-                                                resizeMode="contain"
-                                                paused={!isVideoPlaying || currentIndex !== index}
-                                                repeat={true}
-                                                muted={true}
-                                                onLoad={() => {
-                                                    if (index === initialIndex) setIsVideoPlaying(true);
-                                                }}
+                                            <GalleryVideo
+                                                block={item}
+                                                active={currentIndex === index}
+                                                autoPlay={index === initialIndex}
+                                                bottomInset={insets.bottom}
+                                                onSeekingChange={setIsSeeking}
+                                                controlsVisible={controlsVisible}
+                                                onToggleControls={toggleControls}
                                             />
-                                            {/* Unified Touch Layer for Video */}
-                                            <Pressable 
-                                                style={StyleSheet.absoluteFillObject}
-                                                onPress={() => setIsVideoPlaying(!isVideoPlaying)}
-                                            />
-                                            {!isVideoPlaying && currentIndex === index && (
-                                                <View style={styles.playOverlay}>
-                                                    <Icon name="play-arrow" size={60} color="rgba(255,255,255,0.8)" />
-                                                </View>
-                                            )}
                                         </View>
                                     ) : (
                                         <View style={styles.mediaContainer}>
@@ -143,6 +137,14 @@ const animatedContainerStyle = useAnimatedStyle(() => {
                                                 style={styles.image}
                                                 resizeMode="contain"
                                             />
+                                            {currentIndex === index && (
+                                                <Pressable
+                                                    style={StyleSheet.absoluteFill}
+                                                    onPress={toggleControls}
+                                                    accessibilityRole="button"
+                                                    accessibilityLabel={controlsVisible ? 'Hide gallery controls' : 'Show gallery controls'}
+                                                />
+                                            )}
                                         </View>
                                     )}
                                 </View>
@@ -151,7 +153,7 @@ const animatedContainerStyle = useAnimatedStyle(() => {
                     </PagerView>
 
                     {/* Media counter */}
-                    {mediaBlocks.length > 1 && (
+                    {controlsVisible && mediaBlocks.length > 1 && (
                         <View style={styles.counterContainer}>
                             <Text style={styles.counterText}>
                                 {currentIndex + 1} / {mediaBlocks.length}
@@ -175,14 +177,7 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         alignItems: 'center',
     },
-    video: { width: '100%', height: '100%' },
     image: { width: '100%', height: '100%' },
-    playOverlay: {
-        ...StyleSheet.absoluteFillObject,
-        justifyContent: 'center',
-        alignItems: 'center',
-        backgroundColor: 'rgba(0,0,0,0.3)',
-    },
     closeButton: {
         position: 'absolute', top: 50, left: 15, zIndex: 10,
         padding: 8, backgroundColor: 'rgba(0,0,0,0.5)', borderRadius: 20,
