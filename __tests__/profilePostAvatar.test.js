@@ -1,6 +1,6 @@
 import { Image } from 'react-native';
 import { privateApi } from '../services/api/base';
-import { getMyPosts } from '../services/api/user/currentUser';
+import { getMyPosts, getUserPosts } from '../services/api/user/currentUser';
 import { usePStore } from '../services/storage/store/postStore';
 
 jest.mock('../services/api/base', () => ({ privateApi: { get: jest.fn() } }));
@@ -50,6 +50,19 @@ it('preserves per-post avatars when the response has no top-level avatar', async
     const data = { posts: [{ user_avatar: '/existing' }], pagination: {} };
     privateApi.get.mockResolvedValueOnce({ data });
     expect(await getMyPosts()).toBe(data);
+});
+
+it('fetches another user’s paginated posts and applies their response avatar', async () => {
+    privateApi.get.mockResolvedValueOnce({ data: {
+        avatar_url: '/local-media/other',
+        posts: [{ id: 'post', shared_post: { user_avatar: '/original' } }],
+        pagination: { page: 2 },
+    } });
+    const response = await getUserPosts('user/id', { page: 2, limit: 20 });
+    expect(privateApi.get).toHaveBeenCalledWith('/api/p/v1/users/user%2Fid/posts', { params: { page: 2, limit: 20 } });
+    expect(response.posts[0]).toMatchObject({
+        user_avatar: '/local-media/other', shared_post: { user_avatar: '/original' },
+    });
 });
 
 it('retains the media ID when storing a post block', () => {

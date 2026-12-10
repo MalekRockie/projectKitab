@@ -70,7 +70,17 @@ export async function getMyPosts(options = {}) {
     if (repliesLimit !== undefined) params.replies_limit = repliesLimit;
 
     const response = await api.get('/api/p/v1/users/me/posts', { params });
-    const data = response.data;
+    return applyProfileAvatar(response.data);
+}
+
+/** @param {string} userId @param {{ page?: number, limit?: number }} [options] */
+export async function getUserPosts(userId, options = {}) {
+    const { page = 1, limit = 20 } = options;
+    const response = await api.get(`/api/p/v1/users/${encodeURIComponent(userId)}/posts`, { params: { page, limit } });
+    return applyProfileAvatar(response.data);
+}
+
+function applyProfileAvatar(data) {
     if (Array.isArray(data?.posts) && (typeof data.avatar_url === 'string' || data.avatar_url === null)) {
         return {
             ...data,

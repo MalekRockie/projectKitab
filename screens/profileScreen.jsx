@@ -100,7 +100,11 @@ export const ProfileScreen = ({ route }) => {
                     <Text style={styles.summaryMeta}><Text style={styles.followCount}>{publicProfile.following_count ?? 0}</Text> following</Text>
                 </View>
             </View>
-            <ProfilePostsPager available={isSelf} />
+            <ProfilePostsPager
+                key={`${isSelf ? 'self' : 'user'}:${profileUserId ?? userId ?? ''}`}
+                isSelf={Boolean(isSelf)}
+                userId={profileUserId ?? userId}
+            />
             </> : null}
             <EditProfileModal
                 visible={editing}

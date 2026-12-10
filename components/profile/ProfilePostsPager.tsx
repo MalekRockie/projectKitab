@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions, NativeScrollEvent, NativeSyntheticEvent, ListRenderItemInfo } from 'react-native';
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import { getMyPosts } from '../../services/api/user/currentUser';
+import { getMyPosts, getUserPosts } from '../../services/api/user/currentUser';
 import { usePStore } from '../../services/storage/store/postStore';
 import PostComponent from '../posts/postComp';
 import { useTheme } from '../../theme/useTheme';
@@ -30,6 +30,8 @@ type IncludedComment = {
 
 type ProfilePost = {
     id: string | number;
+    user_id?: string;
+    user_avatar?: string | null;
     comments?: IncludedComment[];
     post_comments?: IncludedComment[];
 };
@@ -82,8 +84,8 @@ function getCommentText(comment: IncludedComment) {
     return comment.blocks?.map(block => block.content).filter(Boolean).join(' ') || '';
 }
 
-function getEmptyMessage(mode: ProfileMode) {
-    if (mode === 'posts') return 'You haven’t shared any posts yet.';
+function getEmptyMessage(mode: ProfileMode, isSelf: boolean) {
+    if (mode === 'posts') return isSelf ? 'You haven’t shared any posts yet.' : 'No posts to show yet.';
     if (mode === 'media' || mode === 'images' || mode === 'videos') return 'No media to show yet.';
     return 'No comments to show yet.';
 }
@@ -116,14 +118,16 @@ function CommentActivity({ comments, includeReplies, styles }: {
     );
 }
 
-function ProfileFeedPage({ mode, active, available, colors, styles }: {
+function ProfileFeedPage({ mode, active, isSelf, userId, colors, styles }: {
     mode: ProfileMode;
     active: boolean;
-    available: boolean;
+    isSelf: boolean;
+    userId?: string;
     colors: ThemeColors;
     styles: ReturnType<typeof createStyles>;
 }) {
-    const feedKey = FEED_KEYS[mode];
+    const available = isSelf || (mode === 'posts' && Boolean(userId));
+    const feedKey = isSelf ? FEED_KEYS[mode] : `profile:${encodeURIComponent(userId ?? '')}:${FEED_KEYS[mode]}`;
     const postIds = usePStore(state => state.feeds[feedKey] || EMPTY_FEED_IDS);
     const visiblePostIds = available ? postIds : EMPTY_FEED_IDS;
     const pagination = usePStore(state => state.pagination[feedKey] || EMPTY_PAGINATION);
@@ -138,9 +142,16 @@ function ProfileFeedPage({ mode, active, available, colors, styles }: {
     const loadedFeeds = useRef(new Set<string>());
     const endReachedForScroll = useRef(false);
     const isUserScrolling = useRef(false);
+    const mounted = useRef(true);
+
+    useEffect(() => {
+        mounted.current = true;
+        return () => { mounted.current = false; };
+    }, []);
 
     const fetchPage = useCallback(async (reset = false) => {
         if (!available) return;
+        if (!isSelf && !userId) return;
         if (inFlightModes.current.has(feedKey)) return;
         const latestPagination = usePStore.getState().pagination[feedKey];
         if (!reset && !latestPagination?.hasNext) return;
@@ -155,11 +166,32 @@ function ProfileFeedPage({ mode, active, available, colors, styles }: {
         }
 
         try {
-            const response = await getMyPosts({ page, limit: 20, ...getRequestOptions(mode) });
+            let response;
+            if (isSelf) {
+                response = await getMyPosts({ page, limit: 20, ...getRequestOptions(mode) });
+            } else if (userId) {
+                response = await getUserPosts(userId, { page, limit: 20 });
+            } else {
+                throw new Error('Cannot load a profile feed without a user ID.');
+            }
+            if (!mounted.current) return;
             if (!Array.isArray(response?.posts) || !response?.pagination) {
                 throw new Error('The posts response did not include posts and pagination.');
             }
 
+            if (response.avatar_url === undefined) {
+                const { entities } = usePStore.getState();
+                response = {
+                    ...response,
+                    posts: response.posts.map((post: ProfilePost) => {
+                        if (post.user_avatar != null || !post.user_id) return post;
+                        const cachedPost = entities.posts[post.id];
+                        const cachedAvatar = entities.users[post.user_id]?.avatar
+                            ?? (cachedPost?.userId === post.user_id ? cachedPost.user_avatar : undefined);
+                        return cachedAvatar ? { ...post, user_avatar: cachedAvatar } : post;
+                    }),
+                };
+            }
             addPosts(response, feedKey);
             const responsePosts = response.posts as ProfilePost[];
             setIncludedPostsByFeed(current => ({
@@ -170,6 +202,7 @@ function ProfileFeedPage({ mode, active, available, colors, styles }: {
                 },
             }));
         } catch (fetchError) {
+            if (!mounted.current) return;
             loadedFeeds.current.delete(feedKey);
             console.warn('Could not load profile feed', fetchError);
             if (activeFeedRef.current === feedKey) {
@@ -177,11 +210,11 @@ function ProfileFeedPage({ mode, active, available, colors, styles }: {
             }
         } finally {
             inFlightModes.current.delete(feedKey);
-            if (activeFeedRef.current === feedKey) {
+            if (mounted.current && activeFeedRef.current === feedKey) {
                 setLoading(inFlightModes.current.size > 0);
             }
         }
-    }, [addPosts, available, clearFeed, feedKey, mode]);
+    }, [addPosts, available, clearFeed, feedKey, isSelf, mode, userId]);
 
     useEffect(() => {
         if (!active || !available || loadedFeeds.current.has(feedKey)) return;
@@ -217,7 +250,7 @@ function ProfileFeedPage({ mode, active, available, colors, styles }: {
     }, [feedKey, includedPostsByFeed, mode, styles]);
 
     const renderEmpty = useCallback(() => {
-        if (!available) return <Text style={[styles.emptyState, styles.stateText]}>{getEmptyMessage(mode)}</Text>;
+        if (!available) return <Text style={[styles.emptyState, styles.stateText]}>This content isn’t available on other profiles yet.</Text>;
         if (loading) return <ActivityIndicator style={styles.emptyState} color={colors.accent} />;
         if (error) {
             return (
@@ -230,10 +263,10 @@ function ProfileFeedPage({ mode, active, available, colors, styles }: {
             );
         }
         const emptyMessage = pagination.totalPosts === 0
-            ? getEmptyMessage(mode)
+            ? getEmptyMessage(mode, isSelf)
             : 'There’s nothing to show here yet.';
         return <Text style={[styles.emptyState, styles.stateText]}>{emptyMessage}</Text>;
-    }, [available, colors.accent, error, fetchPage, loading, mode, pagination.totalPosts, styles]);
+    }, [available, colors.accent, error, fetchPage, isSelf, loading, mode, pagination.totalPosts, styles]);
 
     return (
         <FlatList
@@ -409,7 +442,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     },
 });
 
-const ProfilePostsPager: React.FC<{ available?: boolean }> = ({ available = true }) => {
+const ProfilePostsPager: React.FC<{ isSelf: boolean; userId?: string }> = ({ isSelf, userId }) => {
     const { width } = useWindowDimensions();
     const colors = useTheme();
     const styles = useMemo(() => createStyles(colors), [colors]);
@@ -520,7 +553,8 @@ const ProfilePostsPager: React.FC<{ available?: boolean }> = ({ available = true
                                 <ProfileFeedPage
                                     mode={mode}
                                     active={activeIndex === index}
-                                    available={available}
+                                    isSelf={isSelf}
+                                    userId={userId}
                                     colors={colors}
                                     styles={styles}
                                 />
