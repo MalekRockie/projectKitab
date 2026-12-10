@@ -19,7 +19,7 @@ export default function ChannelRow({ name, active, unread, onPress }: ChannelRow
 }
 
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
-    row: { minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 10, borderRadius: 8 },
+    row: { minHeight: 32, flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 10, borderRadius: 8 },
     rowActive: { backgroundColor: colors.iconBg },
     hash: { color: colors.textSecondary, fontSize: 20, fontWeight: '400' },
     name: { flex: 1, color: colors.textSecondary, fontSize: 13, fontWeight: '500' },
