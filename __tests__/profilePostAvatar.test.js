@@ -52,3 +52,10 @@ it('preserves per-post avatars when the response has no top-level avatar', async
     expect(await getMyPosts()).toBe(data);
 });
 
+it('retains the media ID when storing a post block', () => {
+    usePStore.getState().addPostEntities([{
+        id: 'media-post', user_id: 'me',
+        postblocks: [{ id: 'video-block', block_type: 'video', content: '/video', media_id: 'asset-id' }],
+    }]);
+    expect(usePStore.getState().getPost('media-post').postblocks[0].mediaId).toBe('asset-id');
+});

@@ -52,6 +52,7 @@ const normalizePosts = (postsArray) => {
                 content: block.content,
                 displayOrder: block.display_order,
                 createdAt: block.created_at,
+                mediaId: block.media_id,
                 media: block.media,
                 postId: post.id,
                 };

@@ -8,6 +8,8 @@ import { bookmarkTarget, togglePostLike } from '../../services/api/feed/post/pos
 import { useNavigation } from '@react-navigation/native';
 import GalleryViewer from '../Media/GalleryViewer';
 import MediaGrid from '../Media/MediaGrid';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import PostBlock from './PostBlock';
 import { useTheme } from '../../theme/useTheme';
 import { darkColors } from '../../theme/colors';
 import { openUserProfile } from '../../utils/profileNavigation';
@@ -18,14 +20,13 @@ import { getPostShareInfo, normalizePostForDetail } from './postSharing';
 import RepostAction from './RepostAction';
 import CommentRestrictionSheet from './CommentRestrictionSheet';
 import PostOptionsMenu from './PostOptionsMenu';
-import { getBlockThumbnailUrl, getBlockType } from '../../utils/postBlocks';
-import { resolveMediaUrl } from '../../services/api/media';
+import { getBlockType, resolvePostBlocks } from '../../utils/postBlocks';
 import { avatarImageSource } from '../../components/common/UserAvatar';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 const MAX_CONTENT_LENGTH = 250;
-const INLINE_MEDIA_PREVIEW_HEIGHT = 90;
+const INLINE_PREVIEW_HEIGHT = 320;
 
 const formatCount = (count = 0) => {
     if (count < 1000) return `${count}`;
@@ -45,96 +46,6 @@ const formatRelativeTime = (dateString) => {
     const diffDays = Math.floor(diffHours / 24);
     if (diffDays < 7) return `${diffDays}d`;
     return new Date(dateString).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-};
-
-// Passed `styles` down as a prop so the dynamically created styles are accessible
-const MediaGallery = ({ media, style, onPressItem, styles }) => {
-    const count = media.length;
-    if (count === 0) return null;
-
-    const renderCell = (item, cellStyle) => {
-        if (!onPressItem) {
-            return <Image source={{ uri: item.content }} style={cellStyle} resizeMode="cover" />;
-        }
-        return (
-            <Pressable
-                android_disableSound={true}
-                onPress={() => onPressItem(item.id)}
-                style={cellStyle}
-                accessibilityRole="button"
-                accessibilityLabel="View image"
-            >
-                <Image source={{ uri: item.content }} style={StyleSheet.absoluteFillObject} resizeMode="cover" />
-            </Pressable>
-        );
-    };
-
-    if (count === 1) {
-        return (
-            <View style={[styles.galleryContainer, style]}>
-                {renderCell(media[0], styles.gallerySingle)}
-            </View>
-        );
-    }
-
-    if (count === 2) {
-        return (
-            <View style={[styles.galleryContainer, styles.galleryRow, style]}>
-                {renderCell(media[0], [styles.galleryCell, styles.galleryGapRight])}
-                {renderCell(media[1], styles.galleryCell)}
-            </View>
-        );
-    }
-
-    if (count === 3) {
-        return (
-            <View style={[styles.galleryContainer, styles.galleryRow, style]}>
-                {renderCell(media[0], [styles.galleryCell, styles.galleryGapRight])}
-                <View style={styles.galleryCell}>
-                    {renderCell(media[1], styles.galleryHalf)}
-                    {renderCell(media[2], [styles.galleryHalf, { marginTop: 3 }])}
-                </View>
-            </View>
-        );
-    }
-
-    const visible = media.slice(0, 4);
-    const extraCount = count - 4;
-    return (
-        <View style={[styles.galleryContainer, styles.galleryGrid, style]}>
-            {visible.map((item, i) => {
-                const isLastCell = i === 3 && extraCount > 0;
-                const overlay = isLastCell && (
-                    <View style={styles.galleryOverlay}>
-                        <Text style={styles.galleryOverlayText}>+{extraCount}</Text>
-                    </View>
-                );
-
-                if (!onPressItem) {
-                    return (
-                        <View key={item.id} style={styles.galleryGridCell}>
-                            <Image source={{ uri: item.content }} style={styles.galleryGridImage} resizeMode="cover" />
-                            {overlay}
-                        </View>
-                    );
-                }
-
-                return (
-                    <Pressable
-                        key={item.id}
-                        android_disableSound={true}
-                        onPress={() => onPressItem(item.id)}
-                        style={styles.galleryGridCell}
-                        accessibilityRole="button"
-                        accessibilityLabel="View image"
-                    >
-                        <Image source={{ uri: item.content }} style={styles.galleryGridImage} resizeMode="cover" />
-                        {overlay}
-                    </Pressable>
-                );
-            })}
-        </View>
-    );
 };
 
 const PostComponent = memo(({ postId, onRemoveBookmark, onMuted }) => {
@@ -169,6 +80,7 @@ const PostComponent = memo(({ postId, onRemoveBookmark, onMuted }) => {
     const [isLiked, setIsLiked] = useState(false);
     const updatePost = usePStore(state => state.updatePost);
     const [expanded, setExpanded] = useState(false);
+    const [inlineOverflow, setInlineOverflow] = useState(false);
     const navigation = useNavigation();
     const [isPressed, setIsPressed] = useState(false);
     const pressTimer = useRef(null);
@@ -227,19 +139,9 @@ const PostComponent = memo(({ postId, onRemoveBookmark, onMuted }) => {
 
     const { originalPost, isQuotePost, isPlainRepost, reposter } = getPostShareInfo(post);
     const displayPost = isPlainRepost && originalPost ? normalizePostForDetail(originalPost) : post;
-    const displayBlocks = (displayPost.postblocks ?? []).map(block => {
-        const type = block.blockType ?? block.block_type;
-        if (type === 'video') {
-            const mediaItem = (displayPost.media ?? []).find(item => item.id === (block.mediaId ?? block.media_id));
-            const thumbnail = getBlockThumbnailUrl(block) || mediaItem?.thumbnail_url || null;
-            return { ...block, content: resolveMediaUrl(block.content), thumbnailUrl: thumbnail ? resolveMediaUrl(thumbnail) : null };
-        }
-        return type === 'image' ? { ...block, content: resolveMediaUrl(block.content) } : block;
-    });
+    const displayBlocks = resolvePostBlocks(displayPost.postblocks, displayPost.media);
     const textBlocks = displayBlocks.filter(b => getBlockType(b) === 'text');
     const mediaBlocks = displayBlocks.filter(b => getBlockType(b) === 'image' || getBlockType(b) === 'video');
-    const imageBlocks = mediaBlocks.filter(b => getBlockType(b) === 'image');
-    const videoBlocks = displayBlocks.filter(b => (b.blockType ?? b.block_type) === 'video');
     const layoutMode = String(displayPost.layout_mode ?? 'inline').trim().toLowerCase() === 'gallery' ? 'gallery' : 'inline';
     const openOriginalPost = original => {
         navigation.navigate('MainApp', {
@@ -319,19 +221,43 @@ const PostComponent = memo(({ postId, onRemoveBookmark, onMuted }) => {
                         <PostOptionsMenu post={displayPost} onMuted={onMuted} />
                     </View>
 
-                    <View>
-                        {textBlocks.map(renderTextBlock)}
-                    </View>
-
-                    {mediaBlocks.length > 0 && layoutMode === 'gallery' && (
-                        <MediaGrid media={mediaBlocks} onPressItem={openGallery} />
-                    )}
-
-                    {imageBlocks.length > 0 && layoutMode === 'inline' && (
+                    {layoutMode === 'gallery' ? (
                         <>
-                            <View style={styles.inlineMediaCap}>
-                                <MediaGallery media={imageBlocks} styles={styles} />
+                            <View>{textBlocks.map(renderTextBlock)}</View>
+                            {mediaBlocks.length > 0 && <MediaGrid media={mediaBlocks} onPressItem={openGallery} />}
+                        </>
+                    ) : (
+                        <>
+                            <View style={styles.inlinePreview}>
+                                <View
+                                    onLayout={event => setInlineOverflow(event.nativeEvent.layout.height > INLINE_PREVIEW_HEIGHT)}
+                                    testID="inline-preview-content"
+                                >
+                                    {displayBlocks.map(block => (
+                                        <PostBlock
+                                            key={block.id}
+                                            block={block}
+                                            post={displayPost}
+                                            mediaBlocks={mediaBlocks}
+                                            onOpenMedia={openGallery}
+                                        />
+                                    ))}
+                                </View>
+                                {inlineOverflow && (
+                                    <View pointerEvents="none" style={styles.inlineFade} testID="inline-preview-fade">
+                                        <Svg width="100%" height="100%">
+                                            <Defs>
+                                                <LinearGradient id="inlineFade" x1="0" y1="0" x2="0" y2="1">
+                                                    <Stop offset="0" stopColor={isPressed ? postColors.backgroundPressed : postColors.background} stopOpacity="0" />
+                                                    <Stop offset="1" stopColor={isPressed ? postColors.backgroundPressed : postColors.background} stopOpacity="1" />
+                                                </LinearGradient>
+                                            </Defs>
+                                            <Rect width="100%" height="100%" fill="url(#inlineFade)" />
+                                        </Svg>
+                                    </View>
+                                )}
                             </View>
+                            {inlineOverflow && (
                             <Pressable
                                 android_disableSound={true}
                                 style={({ pressed }) => [styles.viewPostButton, { backgroundColor: pressed ? postColors.pillPressed : 'transparent' }]}
@@ -342,17 +268,10 @@ const PostComponent = memo(({ postId, onRemoveBookmark, onMuted }) => {
                                 <Text style={styles.viewPostText}>View post</Text>
                                 <Icon name="chevron-right" size={16} color={postColors.accent} />
                             </Pressable>
+                            )}
                         </>
                     )}
 
-                    {videoBlocks.length > 0 && layoutMode === 'inline' && (
-                        <View style={styles.videoPreview}>
-                            <Icon name="play-circle-filled" size={42} color="#fff" />
-                            <Text style={styles.videoPreviewText}>
-                                {videoBlocks.length > 1 ? `${videoBlocks.length} videos` : 'Video'} · Tap to view
-                            </Text>
-                        </View>
-                    )}
                     </SharedPostGate>
 
                     {isQuotePost ? (
@@ -521,78 +440,16 @@ const createStyles = (c) => StyleSheet.create({
         fontWeight: '600',
         fontSize: 15,
     },
-    galleryContainer: {
-        borderRadius: 14,
+    inlinePreview: {
+        maxHeight: INLINE_PREVIEW_HEIGHT,
         overflow: 'hidden',
-        marginTop: 4,
-        marginBottom: 4,
     },
-    galleryRow: {
-        flexDirection: 'row',
-        height: 120,
-    },
-    galleryCell: {
-        flex: 1,
-        height: '100%',
-    },
-    galleryGapRight: {
-        marginRight: 3,
-    },
-    galleryHalf: {
-        flex: 1,
-        width: '100%',
-    },
-    gallerySingle: {
-        width: '100%',
-        height: 140,
-    },
-    galleryGrid: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        height: 140,
-    },
-    galleryGridCell: {
-        width: '50%',
-        height: '50%',
-        padding: 1.5,
-    },
-    galleryGridImage: {
-        width: '100%',
-        height: '100%',
-        borderRadius: 2,
-    },
-    galleryOverlay: {
-        ...StyleSheet.absoluteFillObject,
-        backgroundColor: 'rgba(0,0,0,0.45)',
-        alignItems: 'center',
-        justifyContent: 'center',
-        margin: 1.5,
-        borderRadius: 2,
-    },
-    galleryOverlayText: {
-        color: '#fff',
-        fontSize: 20,
-        fontWeight: '700',
-    },
-    inlineMediaCap: {
-        maxHeight: INLINE_MEDIA_PREVIEW_HEIGHT,
-        overflow: 'hidden',
-        borderRadius: 14,
-        marginTop: 4,
-    },
-    videoPreview: {
-        height: 140,
-        marginTop: 4,
-        marginBottom: 4,
-        borderRadius: 12,
-        backgroundColor: '#171717',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    videoPreviewText: {
-        color: '#fff',
-        fontSize: 13,
-        marginTop: 4,
+    inlineFade: {
+        position: 'absolute',
+        bottom: 0,
+        left: 0,
+        right: 0,
+        height: 64,
     },
     viewPostButton: {
         flexDirection: 'row',

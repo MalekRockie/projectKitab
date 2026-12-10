@@ -21,7 +21,7 @@ import usePostActions from '../hooks/usePostActions';
 import usePostComments, { COMMENT_SORT_OPTIONS } from '../hooks/usePostComments';
 import { useTheme } from '../theme/useTheme';
 import { formatPostTimestamp } from '../utils/date';
-import { getMediaBlocks, getTextBlocks } from '../utils/postBlocks';
+import { getMediaBlocks, getTextBlocks, resolvePostBlocks } from '../utils/postBlocks';
 import { avatarImageSource } from '../components/common/UserAvatar';
 
 export const PostScreen = ({ route }) => {
@@ -40,8 +40,9 @@ export const PostScreen = ({ route }) => {
 
     // Guarded against post being undefined — hooks run before the early
     // return below since they can't be called conditionally.
-    const mediaBlocks = useMemo(() => getMediaBlocks(displayPost?.postblocks), [displayPost]);
-    const textBlocks = useMemo(() => getTextBlocks(displayPost?.postblocks), [displayPost]);
+    const blocks = useMemo(() => resolvePostBlocks(displayPost?.postblocks, displayPost?.media), [displayPost]);
+    const mediaBlocks = useMemo(() => getMediaBlocks(blocks), [blocks]);
+    const textBlocks = useMemo(() => getTextBlocks(blocks), [blocks]);
 
     const gallery = useGalleryViewer(mediaBlocks);
     const { comments, sort, setSort, refreshing, refresh } = usePostComments(post, updatePost);
@@ -119,7 +120,7 @@ export const PostScreen = ({ route }) => {
                                 </>
                             ) : (
                                 <View style={styles.blocksContainer}>
-                                    {(displayPost.postblocks ?? []).map(renderBlock)}
+                                    {blocks.map(renderBlock)}
                                 </View>
                             )}
                             </SharedPostGate>
