@@ -3,11 +3,14 @@ import { Image, StyleSheet, Text, View, Dimensions, Pressable, Platform } from "
 import { useCUserStore } from "../../services/storage/store/cUserStore";
 import Animated, { useAnimatedStyle, useSharedValue, withTiming, runOnJS } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import {DropdownMenu} from '../MenuButton/DropDownMenu.jsx'
 import Icon from 'react-native-vector-icons/Entypo';
 import IconF from 'react-native-vector-icons/Feather';
 import { Logout } from "../../services/api/auth/auth";
+import { getAccount } from '../../services/api/user/currentUser';
+import { resolveMediaUrl } from '../../services/api/media';
+import { avatarImageSource } from '../common/UserAvatar';
 
 
 const SIDEBAR_TABS = [
@@ -27,6 +30,29 @@ export const Sidebar = ({visible, onClose, onOpen, sidebarOffset, onNavigateTab}
     const pressed = useSharedValue(false);
     const startOffset = useSharedValue(windowWidth);
     const navigation = useNavigation();
+    const username = useCUserStore(state => state.username);
+    const userId = useCUserStore(state => state.userId);
+    const profilePic = useCUserStore(state => state.profilePic);
+    const updateProfile = useCUserStore(state => state.updateProfile);
+    const currentProfile = useRef({ userId, profilePic });
+    currentProfile.current = { userId, profilePic };
+    const [avatarFailed, setAvatarFailed] = useState(false);
+
+    useEffect(() => {
+        setAvatarFailed(false);
+    }, [profilePic]);
+
+    useEffect(() => {
+        let active = true;
+        const initial = currentProfile.current;
+        getAccount().then(account => {
+            const current = currentProfile.current;
+            if (!active || !account || current.userId !== initial.userId || current.profilePic !== initial.profilePic) {return;}
+            if (current.userId && String(account.id) !== String(current.userId)) {return;}
+            updateProfile({ profilePic: resolveMediaUrl(account.avatar_url) });
+        });
+        return () => { active = false; };
+    }, [updateProfile]);
 
     const redirect = (stack, screen) => {
         if (screen === 'Home' || screen === 'Messages') {
@@ -200,17 +226,18 @@ export const Sidebar = ({visible, onClose, onOpen, sidebarOffset, onNavigateTab}
                     android_disableSound={true}
                     onPress={() => openTab('MainApp', 'Profile')}>
                     <Image
-                    source={require('../../icons/avatarB.png')}
+                    source={avatarImageSource(avatarFailed ? null : profilePic, require('../../icons/avatarB.png'))}
+                    onError={() => setAvatarFailed(true)}
                     style={{
-                        width: 80,
-                        height: 80,
-                        borderRadius: 40,
+                        width: 96,
+                        height: 96,
+                        borderRadius: 48,
                         marginBottom: 10
                     }}
                     />
                 </Pressable>
                 <Text style={{ color: 'white', fontSize: 18, fontWeight: 'bold' }}>
-                {useCUserStore((state) => state.username)}
+                {username}
                 </Text>
                 <Text style={{ color: '#aaa', fontSize: 14 }}>
                 Follower 122 • Following 10

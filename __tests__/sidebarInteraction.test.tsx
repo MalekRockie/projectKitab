@@ -1,11 +1,14 @@
 import React from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
-import { Dimensions, StyleSheet } from 'react-native';
+import { Dimensions, Image, StyleSheet } from 'react-native';
 import { Sidebar } from '../components/sidebar/Sidebar';
 import { HomeScreen } from '../screens/HomeScreen';
 
 let mockIsFocused = true;
 const mockTimelineUnmount = jest.fn();
+const mockUpdateProfile = jest.fn();
+let mockUser = { userId: 'user-1', username: 'test', profilePic: '', updateProfile: mockUpdateProfile };
+const mockGetAccount = jest.fn();
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate: jest.fn() }), useIsFocused: () => mockIsFocused }));
 jest.mock('react-native-vector-icons/Entypo', () => 'Icon');
 jest.mock('react-native-vector-icons/Feather', () => 'Icon');
@@ -37,9 +40,61 @@ jest.mock('../screens/TimelineScreen', () => ({
         return require('react').createElement('Timeline');
     },
 }));
-jest.mock('../services/storage/store/cUserStore', () => ({ useCUserStore: (selector: (state: object) => unknown) => selector({ username: 'test' }) }));
+jest.mock('../services/storage/store/cUserStore', () => ({ useCUserStore: (selector: (state: object) => unknown) => selector(mockUser) }));
+jest.mock('../services/api/user/currentUser', () => ({ getAccount: () => mockGetAccount() }));
+jest.mock('../services/api/media', () => ({
+    resolveMediaUrl: (url?: string | null) => url?.startsWith('/') ? `https://api.test${url}` : url ?? '',
+}));
 jest.mock('../services/api/auth/auth', () => ({ Logout: jest.fn() }));
 jest.mock('../components/MenuButton/DropDownMenu.jsx', () => ({ DropdownMenu: () => null }));
+
+beforeEach(() => {
+    mockUser = { userId: 'user-1', username: 'test', profilePic: '', updateProfile: mockUpdateProfile };
+    mockUpdateProfile.mockReset();
+    mockGetAccount.mockReset().mockResolvedValue(null);
+});
+
+it('loads the account avatar and uses the cached image with a fallback', async () => {
+    mockGetAccount.mockResolvedValue({ id: 'user-1', avatar_url: '/local-media/avatar' });
+    const props = { visible: false, onClose: jest.fn(), onOpen: jest.fn(), sidebarOffset: { value: 400 }, onNavigateTab: jest.fn() };
+    let renderer: ReactTestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = ReactTestRenderer.create(<Sidebar {...props} />); });
+    expect(mockUpdateProfile).toHaveBeenCalledWith({ profilePic: 'https://api.test/local-media/avatar' });
+    expect(renderer!.root.findByType(Image).props.source).toEqual(require('../icons/avatarB.png'));
+
+    mockUser.profilePic = 'https://api.test/local-media/avatar';
+    await act(() => { renderer!.update(<Sidebar {...props} />); });
+    const avatar = renderer!.root.findByType(Image);
+    expect(avatar.props.source).toEqual({ uri: mockUser.profilePic, cache: 'force-cache' });
+    await act(() => { avatar.props.onError(); });
+    expect(renderer!.root.findByType(Image).props.source).not.toEqual({ uri: mockUser.profilePic, cache: 'force-cache' });
+    mockUser.profilePic = 'https://api.test/local-media/new-avatar';
+    await act(() => { renderer!.update(<Sidebar {...props} />); });
+    expect(renderer!.root.findByType(Image).props.source).toEqual({ uri: mockUser.profilePic, cache: 'force-cache' });
+    await act(() => { renderer!.unmount(); });
+});
+
+it('ignores an account response belonging to a different user', async () => {
+    mockGetAccount.mockResolvedValue({ id: 'other-user', avatar_url: '/local-media/other' });
+    const props = { visible: false, onClose: jest.fn(), onOpen: jest.fn(), sidebarOffset: { value: 400 }, onNavigateTab: jest.fn() };
+    let renderer: ReactTestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = ReactTestRenderer.create(<Sidebar {...props} />); });
+    expect(mockUpdateProfile).not.toHaveBeenCalled();
+    await act(() => { renderer!.unmount(); });
+});
+
+it('does not replace a newer avatar with a late account response', async () => {
+    let finish!: (account: object) => void;
+    mockGetAccount.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    const props = { visible: false, onClose: jest.fn(), onOpen: jest.fn(), sidebarOffset: { value: 400 }, onNavigateTab: jest.fn() };
+    let renderer: ReactTestRenderer.ReactTestRenderer;
+    await act(() => { renderer = ReactTestRenderer.create(<Sidebar {...props} />); });
+    mockUser.profilePic = 'https://api.test/local-media/updated';
+    await act(() => { renderer!.update(<Sidebar {...props} />); });
+    await act(async () => { finish({ id: 'user-1', avatar_url: '/local-media/old' }); });
+    expect(mockUpdateProfile).not.toHaveBeenCalled();
+    await act(() => { renderer!.unmount(); });
+});
 
 it('passes touches through the wrapper while retaining the open backdrop', async () => {
     const onClose = jest.fn();

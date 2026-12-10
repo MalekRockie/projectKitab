@@ -8,6 +8,7 @@ import { useTheme } from '../theme/useTheme';
 import ProfileOptionsMenu from '../components/profile/ProfileOptionsMenu';
 import EditProfileModal from '../components/profile/EditProfileModal';
 import { resolveMediaUrl } from '../services/api/media';
+import { avatarImageSource } from '../components/common/UserAvatar';
 
 export const ProfileScreen = ({ route }) => {
     const userId = route?.params?.userId;
@@ -72,7 +73,7 @@ export const ProfileScreen = ({ route }) => {
                 </View>
                 <View style={styles.identityRow}>
                     <Image
-                        source={shownProfilePic ? { uri: shownProfilePic } : require('../icons/avatarB.png')}
+                        source={avatarImageSource(shownProfilePic, require('../icons/avatarB.png'))}
                         style={styles.avatar}
                     />
                     {isSelf ? <Pressable
