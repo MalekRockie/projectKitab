@@ -33,6 +33,10 @@ export async function getPublicProfile(userId) {
     }
 }
 
+export async function toggleFollowUser(userId) {
+    await api.post(`/api/p/v1/follow/${encodeURIComponent(userId)}`);
+}
+
 /** @param {{ username?: string, bio?: string, avatar_media_id?: string, banner_media_id?: string }} update */
 export async function patchProfile(update) {
     const response = await api.patch('/api/p/v1/updateProfile', update);

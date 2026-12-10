@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useCUserStore } from '../services/storage/store/cUserStore';
-import { getCurrentUser, getPublicProfile } from '../services/api/user/currentUser';
+import { getCurrentUser, getPublicProfile, toggleFollowUser } from '../services/api/user/currentUser';
 import ScreenHeader from '../components/common/ScreenHeader';
 import ProfilePostsPager from '../components/profile/ProfilePostsPager';
 import { useTheme } from '../theme/useTheme';
@@ -19,9 +19,19 @@ export const ProfileScreen = ({ route }) => {
     const [publicProfile, setPublicProfile] = useState(null);
     const [loading, setLoading] = useState(true);
     const [editing, setEditing] = useState(false);
+    const [followBusy, setFollowBusy] = useState(false);
+    const [followUnverified, setFollowUnverified] = useState(false);
+    const followRequest = useRef(false);
+    const profileGeneration = useRef(0);
+    const routeUser = useRef(userId);
+    routeUser.current = userId;
 
     useEffect(() => {
         let isCurrent = true;
+        profileGeneration.current += 1;
+        followRequest.current = false;
+        setFollowBusy(false);
+        setFollowUnverified(false);
         const loadProfile = async () => {
             setLoading(true);
             setPublicProfile(null);
@@ -43,7 +53,7 @@ export const ProfileScreen = ({ route }) => {
         loadProfile().catch(() => {
             if (isCurrent) setLoading(false);
         });
-        return () => { isCurrent = false; };
+        return () => { isCurrent = false; profileGeneration.current += 1; };
     }, [currentUserId, updateProfile, userId]);
 
     const profileUserId = publicProfile?.id ?? publicProfile?.user_id;
@@ -58,6 +68,43 @@ export const ProfileScreen = ({ route }) => {
     const joinedDate = publicProfile?.created_at
         ? new Date(publicProfile.created_at).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })
         : null;
+
+    const handleFollow = async () => {
+        const targetId = profileUserId ?? userId;
+        if (!targetId || followRequest.current) {return;}
+        const generation = profileGeneration.current;
+        const initialRouteUser = userId;
+        const isCurrent = () => generation === profileGeneration.current && routeUser.current === initialRouteUser;
+        const needsRefresh = followUnverified || typeof publicProfile.is_following !== 'boolean';
+        followRequest.current = true;
+        setFollowBusy(true);
+        try {
+            if (!needsRefresh) {await toggleFollowUser(String(targetId));}
+            if (!isCurrent()) {return;}
+            const refreshed = await getPublicProfile(String(targetId));
+            if (!isCurrent()) {return;}
+            if (!refreshed || typeof refreshed.is_following !== 'boolean') {
+                throw new Error('Follow status could not be refreshed.');
+            }
+            setPublicProfile(current => current ? {
+                ...current,
+                is_following: refreshed.is_following,
+                followers_count: refreshed.followers_count ?? current.followers_count,
+            } : current);
+            setFollowUnverified(false);
+        } catch (error) {
+            if (isCurrent()) {
+                console.warn('Could not update follow status', error);
+                setFollowUnverified(true);
+                Alert.alert('Could not confirm follow status', 'Please refresh the follow status and try again.');
+            }
+        } finally {
+            if (isCurrent()) {
+                followRequest.current = false;
+                setFollowBusy(false);
+            }
+        }
+    };
 
     return (
         <View style={styles.container}>
@@ -83,12 +130,28 @@ export const ProfileScreen = ({ route }) => {
                     >
                         <Text style={styles.editButtonText}>Edit Profile</Text>
                     </Pressable> : (
-                        <ProfileOptionsMenu
-                            userId={profileUserId ?? userId}
-                            username={shownUsername}
-                            isBlocked={publicProfile.is_blocked}
-                            isMuted={publicProfile.is_muted}
-                        />
+                        <View style={styles.profileActions}>
+                            <Pressable
+                                onPress={handleFollow}
+                                disabled={followBusy || !(profileUserId ?? userId)}
+                                accessibilityRole="button"
+                                accessibilityLabel={followUnverified || typeof publicProfile.is_following !== 'boolean' ? 'Refresh follow status' : publicProfile.is_following ? 'Unfollow' : 'Follow'}
+                                accessibilityState={{ disabled: followBusy || !(profileUserId ?? userId), busy: followBusy }}
+                                style={({ pressed }) => [styles.followButton, pressed && styles.editButtonPressed, followBusy && styles.followBusy]}
+                            >
+                                {followBusy ? <ActivityIndicator size="small" color={colors.text} /> : (
+                                    <Text style={styles.editButtonText}>
+                                        {followUnverified || typeof publicProfile.is_following !== 'boolean' ? 'Refresh' : publicProfile.is_following ? 'Unfollow' : 'Follow'}
+                                    </Text>
+                                )}
+                            </Pressable>
+                            <ProfileOptionsMenu
+                                userId={profileUserId ?? userId}
+                                username={shownUsername}
+                                isBlocked={publicProfile.is_blocked}
+                                isMuted={publicProfile.is_muted}
+                            />
+                        </View>
                     )}
                 </View>
                 {shownDisplayName ? <Text style={styles.displayName}>{shownDisplayName}</Text> : null}
@@ -183,6 +246,27 @@ const createStyles = (colors) => StyleSheet.create({
         color: colors.text,
         fontSize: 13,
         fontWeight: '600',
+    },
+    profileActions: {
+        marginLeft: 'auto',
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        gap: 8,
+    },
+    followButton: {
+        minHeight: 36,
+        minWidth: 88,
+        marginTop: 12,
+        paddingHorizontal: 14,
+        justifyContent: 'center',
+        alignItems: 'center',
+        borderRadius: 18,
+        borderWidth: 1,
+        borderColor: colors.divider,
+        backgroundColor: colors.surface,
+    },
+    followBusy: {
+        opacity: 0.6,
     },
     username: {
         color: '#888',
