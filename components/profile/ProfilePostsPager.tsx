@@ -47,6 +47,9 @@ const FEED_KEYS: Record<ProfileMode, string> = {
     comments: 'profileComments',
     replies: 'profileReplies',
 };
+const profileFeedOwners = new Map<string, number>();
+const getProfileFeedKey = (isSelf: boolean, userId: string | undefined, mode: ProfileMode) =>
+    isSelf ? FEED_KEYS[mode] : `profile:${encodeURIComponent(userId ?? '')}:${FEED_KEYS[mode]}`;
 const EMPTY_PAGINATION = { page: 1, hasNext: false, totalPosts: 0 };
 const EMPTY_FEED_IDS: Array<string | number> = [];
 const EMPTY_INCLUDED_POSTS: Record<string, ProfilePost> = {};
@@ -90,6 +93,21 @@ function getEmptyMessage(mode: ProfileMode, isSelf: boolean) {
     return 'No comments to show yet.';
 }
 
+function withCachedAvatars<T extends { avatar_url?: string | null; posts: ProfilePost[] }>(response: T): T {
+    if (response.avatar_url !== undefined) {return response;}
+    const { entities } = usePStore.getState();
+    return {
+        ...response,
+        posts: response.posts.map(post => {
+            if (post.user_avatar != null || !post.user_id) {return post;}
+            const cachedPost = entities.posts[post.id];
+            const cachedAvatar = entities.users[post.user_id]?.avatar
+                ?? (cachedPost?.userId === post.user_id ? cachedPost.user_avatar : undefined);
+            return cachedAvatar ? { ...post, user_avatar: cachedAvatar } : post;
+        }),
+    };
+}
+
 function CommentActivity({ comments, includeReplies, styles }: {
     comments: IncludedComment[];
     includeReplies: boolean;
@@ -127,27 +145,34 @@ function ProfileFeedPage({ mode, active, isSelf, userId, colors, styles }: {
     styles: ReturnType<typeof createStyles>;
 }) {
     const available = isSelf || (mode === 'posts' && Boolean(userId));
-    const feedKey = isSelf ? FEED_KEYS[mode] : `profile:${encodeURIComponent(userId ?? '')}:${FEED_KEYS[mode]}`;
+    const feedKey = getProfileFeedKey(isSelf, userId, mode);
     const postIds = usePStore(state => state.feeds[feedKey] || EMPTY_FEED_IDS);
-    const visiblePostIds = available ? postIds : EMPTY_FEED_IDS;
+    const [freshFeeds, setFreshFeeds] = useState<Set<string>>(() => new Set());
+    const visiblePostIds = available && freshFeeds.has(feedKey) ? postIds : EMPTY_FEED_IDS;
     const pagination = usePStore(state => state.pagination[feedKey] || EMPTY_PAGINATION);
     const addPosts = usePStore(state => state.addPosts);
     const clearFeed = usePStore(state => state.clearFeed);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [includedPostsByFeed, setIncludedPostsByFeed] = useState<Record<string, Record<string, ProfilePost>>>({});
-    const inFlightModes = useRef(new Set<string>());
+    const inFlightModes = useRef(new Map<string, symbol>());
     const activeFeedRef = useRef(feedKey);
     activeFeedRef.current = feedKey;
     const loadedFeeds = useRef(new Set<string>());
     const endReachedForScroll = useRef(false);
     const isUserScrolling = useRef(false);
-    const mounted = useRef(true);
+    const generation = useRef(0);
 
     useEffect(() => {
-        mounted.current = true;
-        return () => { mounted.current = false; };
-    }, []);
+        generation.current += 1;
+        const requests = inFlightModes.current;
+        const loaded = loadedFeeds.current;
+        return () => {
+            generation.current += 1;
+            requests.clear();
+            loaded.clear();
+        };
+    }, [isSelf, userId]);
 
     const fetchPage = useCallback(async (reset = false) => {
         if (!available) return;
@@ -157,7 +182,10 @@ function ProfileFeedPage({ mode, active, isSelf, userId, colors, styles }: {
         if (!reset && !latestPagination?.hasNext) return;
 
         const page = reset ? 1 : (latestPagination?.page ?? 1) + 1;
-        inFlightModes.current.add(feedKey);
+        const request = Symbol();
+        const requestGeneration = generation.current;
+        const isCurrent = () => generation.current === requestGeneration;
+        inFlightModes.current.set(feedKey, request);
         setLoading(true);
         setError(null);
         if (reset) {
@@ -174,25 +202,16 @@ function ProfileFeedPage({ mode, active, isSelf, userId, colors, styles }: {
             } else {
                 throw new Error('Cannot load a profile feed without a user ID.');
             }
-            if (!mounted.current) return;
+            if (!isCurrent()) return;
             if (!Array.isArray(response?.posts) || !response?.pagination) {
                 throw new Error('The posts response did not include posts and pagination.');
             }
 
-            if (response.avatar_url === undefined) {
-                const { entities } = usePStore.getState();
-                response = {
-                    ...response,
-                    posts: response.posts.map((post: ProfilePost) => {
-                        if (post.user_avatar != null || !post.user_id) return post;
-                        const cachedPost = entities.posts[post.id];
-                        const cachedAvatar = entities.users[post.user_id]?.avatar
-                            ?? (cachedPost?.userId === post.user_id ? cachedPost.user_avatar : undefined);
-                        return cachedAvatar ? { ...post, user_avatar: cachedAvatar } : post;
-                    }),
-                };
-            }
+            response = withCachedAvatars(response);
             addPosts(response, feedKey);
+            if (reset) {
+                setFreshFeeds(current => new Set(current).add(feedKey));
+            }
             const responsePosts = response.posts as ProfilePost[];
             setIncludedPostsByFeed(current => ({
                 ...current,
@@ -202,15 +221,17 @@ function ProfileFeedPage({ mode, active, isSelf, userId, colors, styles }: {
                 },
             }));
         } catch (fetchError) {
-            if (!mounted.current) return;
+            if (!isCurrent()) return;
             loadedFeeds.current.delete(feedKey);
             console.warn('Could not load profile feed', fetchError);
             if (activeFeedRef.current === feedKey) {
                 setError('We couldn’t load this content right now. Check your connection and try again.');
             }
         } finally {
-            inFlightModes.current.delete(feedKey);
-            if (mounted.current && activeFeedRef.current === feedKey) {
+            if (inFlightModes.current.get(feedKey) === request) {
+                inFlightModes.current.delete(feedKey);
+            }
+            if (isCurrent() && activeFeedRef.current === feedKey) {
                 setLoading(inFlightModes.current.size > 0);
             }
         }
@@ -251,7 +272,7 @@ function ProfileFeedPage({ mode, active, isSelf, userId, colors, styles }: {
 
     const renderEmpty = useCallback(() => {
         if (!available) return <Text style={[styles.emptyState, styles.stateText]}>This content isn’t available on other profiles yet.</Text>;
-        if (loading) return <ActivityIndicator style={styles.emptyState} color={colors.accent} />;
+        if (loading || (!freshFeeds.has(feedKey) && !error)) return <ActivityIndicator style={styles.emptyState} color={colors.accent} />;
         if (error) {
             return (
                 <View style={styles.emptyState}>
@@ -266,7 +287,7 @@ function ProfileFeedPage({ mode, active, isSelf, userId, colors, styles }: {
             ? getEmptyMessage(mode, isSelf)
             : 'There’s nothing to show here yet.';
         return <Text style={[styles.emptyState, styles.stateText]}>{emptyMessage}</Text>;
-    }, [available, colors.accent, error, fetchPage, isSelf, loading, mode, pagination.totalPosts, styles]);
+    }, [available, colors.accent, error, feedKey, fetchPage, freshFeeds, isSelf, loading, mode, pagination.totalPosts, styles]);
 
     return (
         <FlatList
@@ -284,7 +305,7 @@ function ProfileFeedPage({ mode, active, isSelf, userId, colors, styles }: {
             scrollEventThrottle={16}
             refreshControl={
                 <RefreshControl
-                    refreshing={loading && postIds.length > 0}
+                    refreshing={loading && visiblePostIds.length > 0}
                     onRefresh={() => {
                         endReachedForScroll.current = false;
                         fetchPage(true);
@@ -294,9 +315,9 @@ function ProfileFeedPage({ mode, active, isSelf, userId, colors, styles }: {
                 />
             }
             ListEmptyComponent={renderEmpty}
-            ListFooterComponent={loading && postIds.length > 0 ? (
+            ListFooterComponent={loading && visiblePostIds.length > 0 ? (
                 <ActivityIndicator style={styles.footerLoader} color={colors.accent} />
-            ) : error && postIds.length > 0 ? (
+            ) : error && visiblePostIds.length > 0 ? (
                 <Pressable style={styles.footerLoader} onPress={() => fetchPage()} accessibilityRole="button">
                     <Text style={styles.retryText}>Couldn’t load more. Tap to try again.</Text>
                 </Pressable>
@@ -452,6 +473,23 @@ const ProfilePostsPager: React.FC<{ isSelf: boolean; userId?: string }> = ({ isS
     const [openMenu, setOpenMenu] = useState<PageKey | null>(null);
     const pagerX = useSharedValue(0);
     const startX = useSharedValue(0);
+
+    useEffect(() => {
+        if (!isSelf && !userId) return;
+        const ownerKey = getProfileFeedKey(isSelf, userId, 'posts');
+        profileFeedOwners.set(ownerKey, (profileFeedOwners.get(ownerKey) ?? 0) + 1);
+        return () => {
+            const remaining = (profileFeedOwners.get(ownerKey) ?? 1) - 1;
+            if (remaining > 0) {
+                profileFeedOwners.set(ownerKey, remaining);
+                return;
+            }
+            profileFeedOwners.delete(ownerKey);
+            Object.keys(FEED_KEYS).forEach(mode => {
+                usePStore.getState().clearFeed(getProfileFeedKey(isSelf, userId, mode as ProfileMode));
+            });
+        };
+    }, [isSelf, userId]);
 
     const goToPage = (index: number) => {
         const nextIndex = Math.max(0, Math.min(PAGE_KEYS.length - 1, index));

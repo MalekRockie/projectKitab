@@ -4,6 +4,7 @@ import { FlatList, Image, Pressable } from 'react-native';
 import ProfilePostsPager from '../components/profile/ProfilePostsPager';
 import { getMyPosts, getUserPosts } from '../services/api/user/currentUser';
 import { usePStore } from '../services/storage/store/postStore';
+import PostComponent from '../components/posts/postComp';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
     require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
@@ -11,7 +12,7 @@ jest.mock('../services/api/base', () => ({ privateApi: {} }));
 jest.mock('../services/api/user/currentUser', () => ({ getMyPosts: jest.fn(), getUserPosts: jest.fn() }));
 jest.mock('../theme/useTheme', () => ({ useTheme: () => require('../theme/colors').lightColors }));
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate: jest.fn() }) }));
-jest.mock('../components/posts/postComp', () => 'PostComponent');
+jest.mock('../components/posts/postComp', () => jest.fn(() => null));
 jest.mock('react-native-reanimated', () => ({
     __esModule: true,
     default: { View: require('react-native').View },
@@ -131,4 +132,89 @@ it('isolates profile feeds and ignores a response after its profile is closed', 
     expect(usePStore.getState().feeds['profile:a:profileAll']).toEqual([]);
     expect(usePStore.getState().feeds['profile:b:profileAll']).toEqual(['b-post']);
     await act(() => { renderer!.unmount(); });
+});
+
+it('clears all profile lists on close without removing timeline or bookmark entities', async () => {
+    const timelinePost = { id: 'timeline-post', user_id: 'me', username: 'me', postblocks: [] };
+    const profilePost = { id: 'profile-post', user_id: 'me', username: 'me', postblocks: [] };
+    const bookmarkPost = { id: 'bookmark-post', user_id: 'me', username: 'me', postblocks: [] };
+    usePStore.getState().addPosts(response([timelinePost]), 'following');
+    usePStore.getState().addPostEntities([bookmarkPost], { bookmarked: true });
+    jest.mocked(getMyPosts).mockResolvedValue(response([profilePost]));
+
+    let renderer: ReactTestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = ReactTestRenderer.create(<ProfilePostsPager isSelf userId="me" />); });
+    const mediaTab = renderer!.root.findAllByType(Pressable).find(node => node.props.accessibilityRole === 'tab' && node.findAllByProps({ children: 'Media' }).length > 0)!;
+    await act(async () => { mediaTab.props.onPress(); });
+    expect(usePStore.getState().feeds.profileAll).toEqual(['profile-post']);
+    expect(usePStore.getState().feeds.profileMedia).toEqual(['profile-post']);
+
+    await act(() => { renderer!.unmount(); });
+    expect(usePStore.getState().feeds.profileAll).toEqual([]);
+    expect(usePStore.getState().feeds.profileMedia).toEqual([]);
+    expect(usePStore.getState().pagination.profileAll).toEqual({ page: 1, hasNext: false });
+    expect(usePStore.getState().feeds.following).toEqual(['timeline-post']);
+    expect(usePStore.getState().getPost('timeline-post')).toBeTruthy();
+    expect(usePStore.getState().getPost('bookmark-post').isBookmarked).toBe(true);
+    expect(usePStore.getState().getPost('profile-post')).toBeTruthy();
+});
+
+it('never renders a persisted profile list while waiting for a fresh response', async () => {
+    usePStore.getState().addPosts(response([
+        { id: 'stale-post', user_id: 'other', username: 'other', postblocks: [] },
+    ]), 'profile:other:profileAll');
+    let finish!: (value: object) => void;
+    jest.mocked(getUserPosts).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    let renderer: ReactTestRenderer.ReactTestRenderer;
+    await act(() => { renderer = ReactTestRenderer.create(<ProfilePostsPager isSelf={false} userId="other" />); });
+    const renderedPostIds = () => jest.mocked(PostComponent).mock.calls.map(([props]) =>
+        'postId' in props ? props.postId : undefined);
+    expect(renderedPostIds()).not.toContain('stale-post');
+    expect(renderer!.root.findAllByType(FlatList).every(node => node.props.data.length === 0)).toBe(true);
+    await act(async () => { finish(response([{ id: 'fresh-post', user_id: 'other', username: 'other', postblocks: [] }])); });
+    expect(renderer!.root.findAllByType(FlatList).some(node => node.props.data.includes('fresh-post'))).toBe(true);
+    expect(renderedPostIds()).toContain('fresh-post');
+    await act(() => { renderer!.unmount(); });
+});
+
+it('ignores a late response from a previous visit to the same profile', async () => {
+    let finish!: (value: object) => void;
+    jest.mocked(getUserPosts)
+        .mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
+        .mockResolvedValueOnce(response([{ id: 'fresh', user_id: 'other', username: 'other', postblocks: [] }]));
+    let first: ReactTestRenderer.ReactTestRenderer;
+    let second: ReactTestRenderer.ReactTestRenderer;
+    await act(() => { first = ReactTestRenderer.create(<ProfilePostsPager isSelf={false} userId="other" />); });
+    await act(() => { first!.unmount(); });
+    await act(async () => { second = ReactTestRenderer.create(<ProfilePostsPager isSelf={false} userId="other" />); });
+    await act(async () => { finish(response([{ id: 'old', user_id: 'other', username: 'other', postblocks: [] }])); });
+    expect(usePStore.getState().feeds['profile:other:profileAll']).toEqual(['fresh']);
+    await act(() => { second!.unmount(); });
+});
+
+it('shows a retry instead of stale posts when the fresh request fails', async () => {
+    usePStore.getState().addPosts(response([
+        { id: 'stale-post', user_id: 'other', username: 'other', postblocks: [] },
+    ]), 'profile:other:profileAll');
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    jest.mocked(getUserPosts).mockRejectedValueOnce(new Error('Network failed'));
+    let renderer: ReactTestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = ReactTestRenderer.create(<ProfilePostsPager isSelf={false} userId="other" />); });
+    expect(renderer!.root.findAllByProps({ children: 'Try again' }).length).toBeGreaterThan(0);
+    expect(renderer!.root.findAllByType(FlatList).every(node => node.props.data.length === 0)).toBe(true);
+    await act(() => { renderer!.unmount(); });
+});
+
+it('retains a profile list until its last open instance closes', async () => {
+    jest.mocked(getUserPosts).mockResolvedValue(response([
+        { id: 'post', user_id: 'other', username: 'other', postblocks: [] },
+    ]));
+    let first: ReactTestRenderer.ReactTestRenderer;
+    let second: ReactTestRenderer.ReactTestRenderer;
+    await act(async () => { first = ReactTestRenderer.create(<ProfilePostsPager isSelf={false} userId="other" />); });
+    await act(async () => { second = ReactTestRenderer.create(<ProfilePostsPager isSelf={false} userId="other" />); });
+    await act(() => { first!.unmount(); });
+    expect(usePStore.getState().feeds['profile:other:profileAll']).toEqual(['post']);
+    await act(() => { second!.unmount(); });
+    expect(usePStore.getState().feeds['profile:other:profileAll']).toEqual([]);
 });
