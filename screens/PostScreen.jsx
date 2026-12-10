@@ -22,6 +22,7 @@ import usePostComments, { COMMENT_SORT_OPTIONS } from '../hooks/usePostComments'
 import { useTheme } from '../theme/useTheme';
 import { formatPostTimestamp } from '../utils/date';
 import { getMediaBlocks, getTextBlocks } from '../utils/postBlocks';
+import { avatarImageSource } from '../components/common/UserAvatar';
 
 export const PostScreen = ({ route }) => {
     const post = route.params?.post;
@@ -100,7 +101,7 @@ export const PostScreen = ({ route }) => {
                             <SharedPostGate restriction={isPlainRepost ? sharedRestriction : null}>
                             <View style={styles.postHeader}>
                                 <Image
-                                    source={displayPost.user_avatar ? { uri: displayPost.user_avatar } : require('../icons/avatar.png')}
+                                    source={avatarImageSource(displayPost.user_avatar, require('../icons/avatar.png'))}
                                     style={styles.avatar}
                                 />
                                 <Text style={styles.username}>{displayPost.user?.username}</Text>

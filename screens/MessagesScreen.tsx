@@ -72,6 +72,7 @@ function mapCircleChannelMessage(message: CircleChannelMessage, currentUserId: s
         createdAt: message.created_at,
         own,
         senderId: message.sender.user_id,
+        avatarUrl: message.sender.avatar_url,
         replyToMessageId: message.reply_to_message_id,
     };
 }
@@ -123,7 +124,7 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
     const conversationsRef = useRef(conversations);
     conversationsRef.current = conversations;
     const messageListRef = useRef<FlatList<Message> | null>(null);
-    const drawer = useCircleDrawer();
+    const drawer = useCircleDrawer(!wide && mode === 'servers', width);
     const appSidebarGestureStartX = useSharedValue(0);
 
     const refreshCircles = useCallback(async () => {
@@ -428,15 +429,19 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
 
     const appSidebarGesture = Gesture.Pan()
         .activeOffsetX(-18)
+        .failOffsetX(18)
         .failOffsetY([-12, 12])
+        .onTouchesDown((event, state) => {
+            if ((event.allTouches[0]?.absoluteX ?? 0) <= width - 32) {
+                state.fail();
+            }
+        })
         .onBegin(event => { appSidebarGestureStartX.value = event.absoluteX; })
         .onEnd(event => {
             if (appSidebarGestureStartX.value > width - 32 && event.translationX < -75) {
                 runOnJS(onOpenSidebar)();
             }
         });
-    const chatGestures = Gesture.Simultaneous(drawer.edgeGesture, appSidebarGesture);
-
     const chooseServer = (nextServer: Server) => {
         setServerId(nextServer.id);
         setRoomId(nextServer.rooms[0]?.id ?? '');
@@ -809,18 +814,9 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
     return (
         <SafeAreaView style={styles.safeArea} edges={bottomBarVisible ? ['top'] : ['top', 'bottom']}>
             {isFocused ? <StatusBar barStyle={colors.background === '#000000' ? 'light-content' : 'dark-content'} backgroundColor={colors.background} /> : null}
+            <GestureDetector gesture={drawer.openGesture}>
             <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
                 {!inMobileDirectChat ? <View style={[styles.topBar, !wide && styles.topBarMobile]}>
-                    <View style={styles.brandBlock}>
-                        <Pressable onPress={onOpenSidebar} style={styles.backButton} accessibilityRole="button" accessibilityLabel="Open app navigation">
-                            <Icon name="menu" size={23} color={colors.text} />
-                        </Pressable>
-                        {wide ? <View style={styles.brandGlyph}><Icon name="forum" size={20} color="#FFFFFF" /></View> : null}
-                        <View>
-                            {wide ? <Text style={styles.eyebrow}>YOUR PEOPLE, YOUR SPACES</Text> : null}
-                            <Text style={styles.screenTitle}>Circles & messages</Text>
-                        </View>
-                    </View>
                     <View style={[styles.modeSwitch, !wide && styles.modeSwitchMobile]}>
                         <Pressable onPress={showCircles} style={[styles.modeButton, !wide && styles.modeButtonMobile, mode === 'servers' && styles.modeButtonActive]} accessibilityRole="tab" accessibilityState={{ selected: mode === 'servers' }}>
                             <Icon name="groups" size={17} color={mode === 'servers' ? colors.text : colors.textSecondary} />
@@ -850,7 +846,7 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
                                 {mobileDirectInbox}
                             </Animated.View>
                         ) : <>
-                            <GestureDetector gesture={chatGestures}>
+                            <GestureDetector gesture={appSidebarGesture}>
                                 <Animated.View
                                     key={mode === 'direct' ? `direct-chat-${activeConversationId ?? 'none'}` : 'circle-chat'}
                                     entering={mode === 'direct'
@@ -898,6 +894,7 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
                     </View>
                 )}
             </KeyboardAvoidingView>
+            </GestureDetector>
             <CircleManager
                 visible={circleManagerOpen}
                 folders={circleFolders}
@@ -952,13 +949,8 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
 const createStyles = (colors: ThemeColors, wide: boolean) => StyleSheet.create({
     safeArea: { flex: 1, backgroundColor: colors.background },
     screen: { flex: 1, backgroundColor: colors.background },
-    topBar: { minHeight: 70, paddingHorizontal: 18, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.divider, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-    topBarMobile: { minHeight: 104, paddingHorizontal: 14, paddingVertical: 9, flexDirection: 'column', alignItems: 'stretch', justifyContent: 'center', gap: 8 },
-    brandBlock: { flexDirection: 'row', alignItems: 'center', gap: 11 },
-    backButton: { width: 32, height: 36, alignItems: 'center', justifyContent: 'center' },
-    brandGlyph: { width: 36, height: 36, borderRadius: 11, backgroundColor: '#2B776A', alignItems: 'center', justifyContent: 'center' },
-    eyebrow: { color: colors.textSecondary, fontSize: 9, fontWeight: '700', letterSpacing: 0.6 },
-    screenTitle: { color: colors.text, fontSize: 19, fontWeight: '700', marginTop: 1 },
+    topBar: { paddingHorizontal: 18, paddingVertical: 9, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.divider, flexDirection: 'row', alignItems: 'center' },
+    topBarMobile: { paddingHorizontal: 14 },
     modeSwitch: { flexDirection: 'row', gap: 3, padding: 3, backgroundColor: colors.iconBg, borderRadius: 10 },
     modeSwitchMobile: { width: '100%' },
     modeButton: { minHeight: 36, paddingHorizontal: wide ? 13 : 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 8 },

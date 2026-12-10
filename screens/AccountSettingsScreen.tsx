@@ -7,6 +7,9 @@ import {
     StyleSheet,
     TouchableOpacity,
     StatusBar,
+    Image,
+    ActivityIndicator,
+    Alert,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import Icon from '@react-native-vector-icons/ionicons';
@@ -17,7 +20,8 @@ import ActionButton from '../components/Buttons/ActionButton';
 import { Datefield } from '../components/DateField';
 import { useCUserStore } from '../services/storage/store/cUserStore';
 import { useUserSettingsStore } from '../services/storage/store/useSettingsStore';
-import { getAccount } from '../services/api/user/currentUser';
+import { getAccount, patchProfile } from '../services/api/user/currentUser';
+import { getUploadErrorMessage, pickAndUploadImage, resolveMediaUrl } from '../services/api/media';
 import { useTheme } from '../theme/useTheme';
 import { ThemeColors, darkColors } from '../theme/colors';
 import ScreenHeader from '../components/common/ScreenHeader';
@@ -121,6 +125,11 @@ const AccountSettingsScreen: React.FC = () => {
     const [birthday, setBirthday] = useState<Date | null>(null);
     const [email, setEmail] = useState('');
     const [loading, setLoading] = useState(true);
+    const [saving, setSaving] = useState(false);
+    const [uploading, setUploading] = useState<'avatar' | 'banner' | null>(null);
+    const [original, setOriginal] = useState({ username: '', bio: '' });
+    const [avatar, setAvatar] = useState({ url: '', mediaId: '' });
+    const [banner, setBanner] = useState({ url: '', mediaId: '' });
 
     useEffect(() => {
         const fetchAccount = async () => {
@@ -136,6 +145,9 @@ const AccountSettingsScreen: React.FC = () => {
                         setBirthday(new Date(accountDetails.date_of_birth));
                     }
                     setEmail(accountDetails.email || '');
+                    setOriginal({ username: accountDetails.username || '', bio: accountDetails.bio || '' });
+                    setAvatar({ url: resolveMediaUrl(accountDetails.avatar_url), mediaId: '' });
+                    setBanner({ url: resolveMediaUrl(accountDetails.banner_url), mediaId: '' });
                 }
             } catch (error) {
                 console.error('Error fetching account:', error);
@@ -145,7 +157,54 @@ const AccountSettingsScreen: React.FC = () => {
         };
 
         fetchAccount();
-    }, []); 
+    }, []);
+
+    const pickImage = async (slot: 'avatar' | 'banner') => {
+        if (uploading || saving) { return; }
+        setUploading(slot);
+        try {
+            const uploaded = await pickAndUploadImage(slot);
+            if (!uploaded) { return; }
+            const next = { url: resolveMediaUrl(uploaded.url), mediaId: uploaded.media_id };
+            if (slot === 'avatar') { setAvatar(next); } else { setBanner(next); }
+        } catch (error) {
+            Alert.alert('Upload failed', getUploadErrorMessage(error));
+        } finally {
+            setUploading(null);
+        }
+    };
+
+    const save = async () => {
+        if (saving || uploading || loading) { return; }
+        const trimmedUsername = username.trim();
+        if (!trimmedUsername) {
+            Alert.alert('Username required', 'Please enter a username.');
+            return;
+        }
+        const update: { username?: string; bio?: string; avatar_media_id?: string; banner_media_id?: string } = {};
+        if (trimmedUsername !== original.username) { update.username = trimmedUsername; }
+        if (bio !== original.bio) { update.bio = bio; }
+        if (avatar.mediaId) { update.avatar_media_id = avatar.mediaId; }
+        if (banner.mediaId) { update.banner_media_id = banner.mediaId; }
+        if (Object.keys(update).length === 0) {
+            navigation.goBack();
+            return;
+        }
+        setSaving(true);
+        try {
+            await patchProfile(update);
+            updateProfile({
+                username: trimmedUsername,
+                bio,
+                ...(avatar.mediaId ? { profilePic: avatar.url } : {}),
+            });
+            navigation.goBack();
+        } catch (error) {
+            Alert.alert('Could not save', getUploadErrorMessage(error));
+        } finally {
+            setSaving(false);
+        }
+    };
     return (
         <View style={styles.container}>
             <StatusBar
@@ -157,21 +216,34 @@ const AccountSettingsScreen: React.FC = () => {
                 contentContainerStyle={styles.scrollContent}
                 showsVerticalScrollIndicator={false}
             >
+                {/* ── Banner ── */}
+                <TouchableOpacity style={styles.banner} activeOpacity={0.8} onPress={() => pickImage('banner')} accessibilityRole="button" accessibilityLabel="Change banner">
+                    {banner.url ? <Image source={{ uri: banner.url }} style={styles.bannerImage} resizeMode="cover" /> : null}
+                    <View style={styles.bannerLabel}>
+                        {uploading === 'banner' ? <ActivityIndicator color="#fff" /> : <Icon name="image-outline" size={18} color="#fff" />}
+                        <Text style={styles.bannerText}>Change banner</Text>
+                    </View>
+                </TouchableOpacity>
+
                 {/* ── Avatar ── */}
                 <View style={styles.avatarSection}>
                     <View style={styles.avatarWrap}>
                         <View style={styles.avatar}>
-                            <Icon name="person" size={36} color={colors.textSecondary} />
+                            {avatar.url
+                                ? <Image source={{ uri: avatar.url }} style={styles.avatarImage} />
+                                : <Icon name="person" size={36} color={colors.textSecondary} />}
                         </View>
                         <TouchableOpacity
                             style={styles.cameraBadge}
                             activeOpacity={0.8}
-                            onPress={() => console.log('Change avatar')}
+                            onPress={() => pickImage('avatar')}
+                            accessibilityRole="button"
+                            accessibilityLabel="Change profile photo"
                         >
-                            <Icon name="camera" size={14} color="#fff" />
+                            {uploading === 'avatar' ? <ActivityIndicator size="small" color="#fff" /> : <Icon name="camera" size={14} color="#fff" />}
                         </TouchableOpacity>
                     </View>
-                    <TouchableOpacity activeOpacity={0.6}>
+                    <TouchableOpacity activeOpacity={0.6} onPress={() => pickImage('avatar')}>
                         <Text style={styles.changePhotoText}>Change profile photo</Text>
                     </TouchableOpacity>
                 </View>
@@ -256,10 +328,11 @@ const AccountSettingsScreen: React.FC = () => {
             {/* ── Save CTA ── */}
             <View style={styles.buttonContainer}>
                 <ActionButton
-                    title="Save changes"
+                    title={saving ? 'Saving…' : 'Save changes'}
                     size="lg"
                     width={350}
-                    onPress={() => console.log('Saved')}
+                    onPress={save}
+                    disabled={saving || loading || uploading !== null}
                 />
             </View>
 
@@ -283,6 +356,39 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     },
     avatarWrap: {
         position: 'relative',
+    },
+    banner: {
+        height: 130,
+        marginHorizontal: 16,
+        marginBottom: -24,
+        borderRadius: 10,
+        overflow: 'hidden',
+        backgroundColor: colors.switchTrackOff,
+        justifyContent: 'flex-end',
+    },
+    bannerImage: {
+        ...StyleSheet.absoluteFillObject,
+    },
+    bannerLabel: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        alignSelf: 'flex-end',
+        gap: 6,
+        margin: 8,
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+        borderRadius: 14,
+        backgroundColor: 'rgba(0,0,0,0.55)',
+    },
+    bannerText: {
+        color: '#fff',
+        fontSize: 13,
+        fontWeight: '600',
+    },
+    avatarImage: {
+        width: 88,
+        height: 88,
+        borderRadius: 44,
     },
     avatar: {
         width: 88,

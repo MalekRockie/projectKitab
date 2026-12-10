@@ -1,3 +1,4 @@
+import { resolveMediaUrl } from "../media";
 import { privateApi } from "../base";
 
 
@@ -16,7 +17,7 @@ export async function getCurrentUser (updateProfile) {
         bio: user.bio ?? '',
         createdAt: user.created_at,
         updatedAt: user.updated_at,
-        profilePic: '',
+        profilePic: resolveMediaUrl(user.avatar_url),
         onboardingCompleted: user.onboarding_completed ?? false,
     });
     return user;
@@ -30,6 +31,12 @@ export async function getPublicProfile(userId) {
         console.log('Could not load public profile', error);
         return null;
     }
+}
+
+/** @param {{ username?: string, bio?: string, avatar_media_id?: string, banner_media_id?: string }} update */
+export async function patchProfile(update) {
+    const response = await api.patch('/api/p/v1/updateProfile', update);
+    return response.data;
 }
 
 export async function getAccount () {
@@ -63,5 +70,12 @@ export async function getMyPosts(options = {}) {
     if (repliesLimit !== undefined) params.replies_limit = repliesLimit;
 
     const response = await api.get('/api/p/v1/users/me/posts', { params });
-    return response.data;
+    const data = response.data;
+    if (Array.isArray(data?.posts) && (typeof data.avatar_url === 'string' || data.avatar_url === null)) {
+        return {
+            ...data,
+            posts: data.posts.map(post => ({ ...post, user_avatar: data.avatar_url })),
+        };
+    }
+    return data;
 }

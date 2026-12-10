@@ -6,6 +6,8 @@ import ScreenHeader from '../components/common/ScreenHeader';
 import ProfilePostsPager from '../components/profile/ProfilePostsPager';
 import { useTheme } from '../theme/useTheme';
 import ProfileOptionsMenu from '../components/profile/ProfileOptionsMenu';
+import EditProfileModal from '../components/profile/EditProfileModal';
+import { resolveMediaUrl } from '../services/api/media';
 
 export const ProfileScreen = ({ route }) => {
     const userId = route?.params?.userId;
@@ -15,6 +17,7 @@ export const ProfileScreen = ({ route }) => {
     const styles = useMemo(() => createStyles(colors), [colors]);
     const [publicProfile, setPublicProfile] = useState(null);
     const [loading, setLoading] = useState(true);
+    const [editing, setEditing] = useState(false);
 
     useEffect(() => {
         let isCurrent = true;
@@ -48,7 +51,8 @@ export const ProfileScreen = ({ route }) => {
         || (!userId && Boolean(currentUserId));
     const shownUsername = publicProfile?.username;
     const shownDisplayName = publicProfile?.display_name;
-    const shownProfilePic = publicProfile?.profile_pic;
+    const shownProfilePic = resolveMediaUrl(publicProfile?.profile_pic ?? publicProfile?.avatar_url);
+    const shownBanner = resolveMediaUrl(publicProfile?.banner_url);
     const shownBio = publicProfile?.bio;
     const joinedDate = publicProfile?.created_at
         ? new Date(publicProfile.created_at).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })
@@ -64,7 +68,7 @@ export const ProfileScreen = ({ route }) => {
             {!loading && publicProfile ? <>
             <View style={styles.profileSummary}>
                 <View style={styles.cover}>
-                    {shownProfilePic ? <Image source={{ uri: shownProfilePic }} style={styles.coverImage} /> : null}
+                    {shownBanner ? <Image source={{ uri: shownBanner }} style={styles.coverImage} resizeMode="cover" /> : null}
                 </View>
                 <View style={styles.identityRow}>
                     <Image
@@ -74,7 +78,7 @@ export const ProfileScreen = ({ route }) => {
                     {isSelf ? <Pressable
                         android_disableSound={true}
                         style={({ pressed }) => [styles.editButton, pressed && styles.editButtonPressed]}
-                        onPress={() => console.log('Edit Profile')}
+                        onPress={() => setEditing(true)}
                     >
                         <Text style={styles.editButtonText}>Edit Profile</Text>
                     </Pressable> : (
@@ -97,6 +101,20 @@ export const ProfileScreen = ({ route }) => {
             </View>
             <ProfilePostsPager available={isSelf} />
             </> : null}
+            <EditProfileModal
+                visible={editing}
+                profile={publicProfile}
+                onClose={() => setEditing(false)}
+                onSaved={(changes) => {
+                    setPublicProfile(current => ({ ...current, ...changes }));
+                    const { username, bio, profile_pic: profilePic } = changes;
+                    updateProfile({
+                        ...(username !== undefined ? { username } : {}),
+                        ...(bio !== undefined ? { bio } : {}),
+                        ...(profilePic !== undefined ? { profilePic } : {}),
+                    });
+                }}
+            />
         </View>
     );
 };

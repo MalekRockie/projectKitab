@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Image } from 'react-native';
+import { getAvatarSource } from '../../../components/common/UserAvatar';
 
 const normalizePosts = (postsArray) => {
     const entities = {
@@ -31,6 +33,12 @@ const normalizePosts = (postsArray) => {
             layout_mode: String(post.layout_mode ?? 'inline').trim().toLowerCase(),
         };
         
+        // Warm the image cache so the avatar is ready whenever this post (or author) is shown.
+        const avatarSource = getAvatarSource(post.user_avatar);
+        if (avatarSource) {
+            Image.prefetch(avatarSource.uri).catch(() => {});
+        }
+
         entities.users[post.user_id] = {
             id: post.user_id,
             username: post.username,
@@ -65,11 +73,11 @@ const enrichPost = (postId, entities) => {
         return null;
     }
 
-    const cacheKey = `${postId}-${post.likesCount}-${post.commentCount}-${post.isLiked}-${post.isBookmarked}-${post.editedAt}-${post.layout_mode}-${post.shared_post_muted}-${post.shared_post_blocked}`;
+    const user = entities.users[post.userId];
+    const cacheKey = `${postId}-${post.likesCount}-${post.commentCount}-${post.isLiked}-${post.isBookmarked}-${post.editedAt}-${post.layout_mode}-${post.shared_post_muted}-${post.shared_post_blocked}-${JSON.stringify([post.user_avatar, user?.avatar])}`;
     if (enrichedPostsCache.has(cacheKey)) {
         return enrichedPostsCache.get(cacheKey);
     }
-    const user = entities.users[post.userId];
     const blocks = post.blockIds
         .map(id => entities.postblocks[id])
         .filter(Boolean)

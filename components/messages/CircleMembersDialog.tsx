@@ -5,6 +5,9 @@ import { useTheme } from '../../theme/useTheme';
 import { ThemeColors } from '../../theme/colors';
 import { CircleMember, getCircleMembers, updateCircleMemberNickname } from '../../services/api/messages/circles';
 import { getCircleColor } from './CircleRail';
+import UserAvatar from '../common/UserAvatar';
+
+const AVATAR_SIZE = 38;
 
 const PAGE_SIZE = 50;
 
@@ -84,9 +87,7 @@ export default function CircleMembersDialog({ visible, circleId, circleName, cur
         const editing = editingId === item.user_id;
         return (
             <View style={styles.row}>
-                <View style={[styles.avatar, { backgroundColor: getCircleColor(item.user_id) }]}>
-                    <Text style={styles.avatarText}>{title.slice(0, 1).toUpperCase()}</Text>
-                </View>
+                <UserAvatar uri={item.avatar_url} initials={title.slice(0, 1).toUpperCase()} tint={getCircleColor(item.user_id)} size={AVATAR_SIZE} />
                 <View style={styles.rowBody}>
                     {editing ? (
                         <TextInput
@@ -168,8 +169,6 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     description: { color: colors.textSecondary, fontSize: 12, marginTop: 2 },
     iconButton: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
     row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
-    avatar: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
-    avatarText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
     rowBody: { flex: 1 },
     nameRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
     memberName: { flexShrink: 1, color: colors.text, fontSize: 15, fontWeight: '600' },

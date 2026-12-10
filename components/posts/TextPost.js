@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
+import { avatarImageSource } from '../common/UserAvatar';
 import { formatDistanceToNow } from 'date-fns';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 
@@ -41,7 +42,7 @@ const TextPost = ({
             {/* Header */}
             <View style={styles.header}>
                 <Image 
-                source={{ uri: userAvatar || 'https://i.imgur.com/placeholder.png' }} 
+                source={avatarImageSource(userAvatar, { uri: 'https://i.imgur.com/placeholder.png' })} 
                 style={styles.avatar}
                 />
                 <View style={styles.userInfo}>

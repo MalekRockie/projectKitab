@@ -15,6 +15,7 @@ import { FlatList, RefreshControl } from "react-native-gesture-handler";
 import { getCommentReplies } from "../services/api/feed/post/post";
 import ActionBar from "../components/posts/ActionBar/ActionBar";
 import { openUserProfile } from "../utils/profileNavigation";
+import { avatarImageSource } from '../components/common/UserAvatar';
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
@@ -235,7 +236,7 @@ const PostCard = ({ post, onPress, onOpenProfile }) => {
             
             <View style={styles.cardRow}>
                 <AvatarColumn 
-                    source={post.user_avatar ? { uri: post.user_avatar } : require("../icons/avatar.png")}
+                    source={avatarImageSource(post.user_avatar, require("../icons/avatar.png"))}
                     size={40}
                     lineAbove={false}
                     lineBelow={true}
@@ -293,7 +294,7 @@ const AncestorComment = ({ comment, onPress, onOpenProfile }) => {
         >
             <View style={styles.cardRow}>
                 <AvatarColumn 
-                    source={comment.user?.user_avatar ? { uri: comment.user.user_avatar } : require("../icons/avatar.png")}
+                    source={avatarImageSource(comment.user?.user_avatar, require("../icons/avatar.png"))}
                     size={AVATAR_SIZE_SM}
                     lineAbove={true}
                     lineBelow={true}
@@ -330,7 +331,7 @@ const FocusedComment = ({ comment, onLayout, onOpenProfile }) => {
         <View onLayout={onLayout} style={styles.focusedContainer}>
             <View style={styles.cardRow}>
                 <AvatarColumn 
-                    source={comment.user.user_avatar ? { uri: comment.user.user_avatar } : require("../icons/avatar.png")}
+                    source={avatarImageSource(comment.user.user_avatar, require("../icons/avatar.png"))}
                     size={AVATAR_SIZE}
                     lineAbove={true}
                     lineBelow={false}
@@ -389,7 +390,7 @@ const ReplyItem = ({ reply, onPress, onOpenProfile }) => {
             <View style={replyStyles.header}>
                 <Pressable onPress={(event) => { event.stopPropagation(); onOpenProfile(reply.user?.id ?? reply.user?.user_id ?? reply.user_id); }} accessibilityRole="button" accessibilityLabel="Open profile">
                     <Image
-                        source={reply.user?.avatar ? { uri: reply.user.avatar } : require("../icons/avatar.png")}
+                        source={avatarImageSource(reply.user?.avatar, require("../icons/avatar.png"))}
                         style={replyStyles.avatar}
                     />
                 </Pressable>

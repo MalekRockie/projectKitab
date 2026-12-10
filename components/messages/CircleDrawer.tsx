@@ -9,7 +9,7 @@ import { Server } from '../../data/circles';
 import { Circle, CircleChannel, CircleChannelCategory, CircleFolder } from '../../services/api/messages/circles';
 import CircleChannelList from './CircleChannelList';
 import CircleRail, { CircleDragEntity, CircleDropTarget } from './CircleRail';
-import { CIRCLE_DRAWER_WIDTH, CircleDrawerController } from './useCircleDrawer';
+import { CircleDrawerController } from './useCircleDrawer';
 
 type CircleDrawerProps = {
     drawer: CircleDrawerController;
@@ -113,8 +113,8 @@ export default function CircleDrawer({
 
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
     backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 4, backgroundColor: 'rgba(0,0,0,0.28)' },
-    clip: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, width: CIRCLE_DRAWER_WIDTH, overflow: 'hidden', zIndex: 5, elevation: 8 },
-    drawer: { position: 'absolute', top: 0, bottom: 0, left: 0, width: CIRCLE_DRAWER_WIDTH, flexDirection: 'row', backgroundColor: colors.background, borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: colors.divider },
+    clip: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, overflow: 'hidden', zIndex: 5, elevation: 8 },
+    drawer: { position: 'absolute', top: 0, bottom: 0, left: 0, width: '100%', flexDirection: 'row', backgroundColor: colors.background, borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: colors.divider },
     channels: { flex: 1, minWidth: 0, paddingHorizontal: 10, paddingTop: 12, backgroundColor: colors.background },
     heading: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.divider, marginBottom: 12 },
     headingActions: { flexDirection: 'row' },

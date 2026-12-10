@@ -10,6 +10,7 @@ import { openUserProfile } from '../../utils/profileNavigation';
 import ReportContentSheet from './ReportContentSheet';
 
 import { getBlockType } from '../../utils/postBlocks';
+import { avatarImageSource } from '../../components/common/UserAvatar';
 
 const getTimeAgo = (dateString) => {
     const now = new Date();
@@ -106,7 +107,7 @@ const CommentItem = React.memo(({ comment, post, onRemoveBookmark }) => {
             style={[styles.container, { backgroundColor: isPressed ? colors.iconBg : colors.surface }]}>
             <Pressable onPress={handleOpenProfile} accessibilityRole="button" accessibilityLabel="Open profile">
                 <Image
-                    source={comment.user_avatar ? { uri: comment.user_avatar } : require('../../icons/avatar.png')}
+                    source={avatarImageSource(comment.user_avatar, require('../../icons/avatar.png'))}
                     style={styles.avatar}
                 />
             </Pressable>

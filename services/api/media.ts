@@ -59,6 +59,29 @@ export function getUploadErrorMessage(error: any): string {
     return 'Could not reach the server. Check your connection and try again.';
 }
 
+// Opens the photo library and uploads the chosen image. Resolves null when cancelled.
+export async function pickAndUploadImage(fallbackName: string): Promise<UploadedMedia | null> {
+    const { launchImageLibrary } = require('react-native-image-picker');
+    const result = await launchImageLibrary({
+        mediaType: 'photo',
+        selectionLimit: 1,
+        assetRepresentationMode: 'compatible',
+    });
+    if (result.didCancel) return null;
+    if (result.errorCode) throw new Error(result.errorMessage || 'Could not open the photo library.');
+    const asset = result.assets?.[0];
+    if (!asset?.uri) throw new Error('The selected image could not be read.');
+    const type = normalizeMimeType(asset.type);
+    if (getMediaKind(type) !== 'image') throw new Error('Unsupported image type. Use JPEG, PNG or WebP.');
+    const uploaded = await uploadMedia({
+        uri: asset.uri,
+        name: asset.fileName ?? `${fallbackName}.${type.split('/')[1]}`,
+        type,
+    });
+    if (!uploaded.media_id || !uploaded.url) throw new Error('The upload response is missing the image ID or URL.');
+    return uploaded;
+}
+
 export const PREVIEW_FRAME_MS = 750;
 
 // Local-only preview for the composer. Uses the frame at 750ms, or the first

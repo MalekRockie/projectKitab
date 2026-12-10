@@ -6,14 +6,15 @@ import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withSpring } from 
 import { useTheme } from '../../theme/useTheme';
 import { ThemeColors } from '../../theme/colors';
 import { Message } from '../../services/messages/messageMapping';
-import Avatar, { AVATAR_TINTS } from './Avatar';
+import { AVATAR_TINTS } from './Avatar';
+import UserAvatar from '../common/UserAvatar';
 
 function MessageItem({ message, onPressAvatar, onReply, onSwipeReply, replyTo, grouped = false }: { grouped?: boolean; message: Message; onPressAvatar?: (message: Message) => void; onReply?: (message: Message) => void; onSwipeReply?: (message: Message) => void; replyTo?: Message }) {
     const colors = useTheme();
     const { width } = useWindowDimensions();
     const styles = useMemo(() => createStyles(colors), [colors]);
     const initials = message.own ? 'ME' : message.author.split(' ').map(part => part[0]).join('').slice(0, 2).toUpperCase();
-    const avatar = <Avatar initials={initials} tint={message.own ? AVATAR_TINTS.own : AVATAR_TINTS.other} size={38} />;
+    const avatar = <UserAvatar uri={message.avatarUrl} initials={initials} tint={message.own ? AVATAR_TINTS.own : AVATAR_TINTS.other} size={38} />;
     const [pressed, setPressed] = useState(false);
     const translateX = useSharedValue(0);
     const rowAnimation = useAnimatedStyle(() => ({ transform: [{ translateX: translateX.value }] }));

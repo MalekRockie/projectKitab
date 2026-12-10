@@ -7,7 +7,8 @@ export type SearchAuthor = {
   handle: string;
   display_name?: string;
   bio?: string;
-  avatar_url?: string;
+  avatar_media_id?: string | null;
+  avatar_url?: string | null;
 };
 
 export type SearchBlock = {

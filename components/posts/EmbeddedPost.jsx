@@ -3,6 +3,7 @@ import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../../theme/useTheme';
 import { getBlockThumbnailUrl, getBlockType } from '../../utils/postBlocks';
+import { avatarImageSource } from '../../components/common/UserAvatar';
 
 const EmbeddedPost = ({ post, onPress, compact = true, embedded = true, accessibilityLabel = 'Open embedded post' }) => {
     const colors = useTheme();
@@ -37,7 +38,7 @@ const EmbeddedPost = ({ post, onPress, compact = true, embedded = true, accessib
         <>
             <View style={styles.header}>
                 <Image
-                    source={avatar ? { uri: avatar } : require('../../icons/avatar.png')}
+                    source={avatarImageSource(avatar, require('../../icons/avatar.png'))}
                     style={styles.avatar}
                 />
                 <Text style={styles.username} numberOfLines={1}>{username}</Text>

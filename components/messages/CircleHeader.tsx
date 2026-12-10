@@ -4,6 +4,7 @@ import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../../theme/useTheme';
 import { ThemeColors } from '../../theme/colors';
 import { CircleDetails } from '../../services/api/messages/circles';
+import { resolveMediaUrl } from '../../services/api/media';
 import { getCircleColor } from './CircleRail';
 
 type CircleHeaderProps = {
@@ -27,7 +28,7 @@ export default function CircleHeader({ circleId, name, details, canEdit, showNam
     return (
         <View style={styles.root}>
             <View style={[styles.banner, { backgroundColor: circleColor }]}>
-                {details?.banner_url ? <Image source={{ uri: details.banner_url }} style={styles.bannerImage} resizeMode="cover" /> : null}
+                {details?.banner_url ? <Image source={{ uri: resolveMediaUrl(details.banner_url) }} style={styles.bannerImage} resizeMode="cover" /> : null}
                 {canEdit ? (
                     <Pressable onPress={onEdit} style={styles.editButton} accessibilityRole="button" accessibilityLabel="Edit circle">
                         <Icon name="edit" size={15} color="#FFFFFF" />
@@ -37,7 +38,7 @@ export default function CircleHeader({ circleId, name, details, canEdit, showNam
             <View style={styles.identity}>
                 <View style={[styles.icon, { backgroundColor: circleColor }]}>
                     {details?.icon_url
-                        ? <Image source={{ uri: details.icon_url }} style={styles.iconImage} />
+                        ? <Image source={{ uri: resolveMediaUrl(details.icon_url) }} style={styles.iconImage} />
                         : <Text style={styles.initials}>{initials}</Text>}
                 </View>
                 {showName ? (

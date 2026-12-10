@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { Image, Pressable, ScrollView, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import Animated, {
     FadeIn,
     FadeOut,
@@ -15,6 +15,7 @@ import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../../theme/useTheme';
 import { ThemeColors } from '../../theme/colors';
 import { Circle, CircleFolder, CircleLayoutItem, buildCircleLayout } from '../../services/api/messages/circles';
+import { resolveMediaUrl } from '../../services/api/media';
 
 export type CircleDropTarget = { type: 'circle' | 'folder'; id: string };
 export type CircleDragEntity = { type: 'circle' | 'folder'; id: string };
@@ -300,7 +301,9 @@ export default function CircleRail({
                             accessibilityHint="Hold and drag onto another circle to create a folder, or onto a folder to move it."
                         >
                             <View style={[styles.circleMark, { backgroundColor: circleColor }]}>
-                                <Text style={styles.circleInitials}>{initials}</Text>
+                                {circle.icon_url
+                                    ? <Image source={{ uri: resolveMediaUrl(circle.icon_url) }} style={styles.circleImage} />
+                                    : <Text style={styles.circleInitials}>{initials}</Text>}
                             </View>
                         </Pressable>
                         {selectedCircleId === circle.id ? <View style={styles.circleIndicator} /> : null}
@@ -366,7 +369,9 @@ export default function CircleRail({
                                                 index % 2 === 0 && styles.folderMiniLeft,
                                             ]}
                                         >
-                                            <Text style={styles.folderMiniInitial}>{initial}</Text>
+                                            {circle.icon_url
+                                                ? <Image source={{ uri: resolveMediaUrl(circle.icon_url) }} style={styles.circleImage} />
+                                                : <Text style={styles.folderMiniInitial}>{initial}</Text>}
                                         </View>
                                     );
                                 })}
@@ -468,7 +473,8 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     circleButton: { width: 58, height: 50, justifyContent: 'center', alignItems: 'center', position: 'relative' },
     circleButtonActive: { width: 64 },
     draggedCircle: { opacity: 0.35 },
-    circleMark: { width: 34, height: 34, borderRadius: 12, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.24)' },
+    circleMark: { width: 34, height: 34, borderRadius: 12, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.24)', overflow: 'hidden' },
+    circleImage: { width: '100%', height: '100%' },
     circleInitials: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
     circleIndicator: { position: 'absolute', left: 0, top: 10, bottom: 10, width: 3, borderTopRightRadius: 4, borderBottomRightRadius: 4, backgroundColor: colors.accent },
     folderIndicator: { position: 'absolute', left: -3, top: 14, bottom: 14, width: 3, borderTopRightRadius: 4, borderBottomRightRadius: 4, backgroundColor: colors.accent },
@@ -478,7 +484,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     folderContents: { width: '100%', alignItems: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.divider, marginTop: 3, paddingTop: 3, gap: 2 },
     folderButton: { width: 58, minHeight: 62, alignItems: 'center', justifyContent: 'center' },
     folderPreview: { width: 38, height: 34, flexDirection: 'row', flexWrap: 'wrap', alignContent: 'center', alignItems: 'center', justifyContent: 'center', gap: 1, borderRadius: 9, backgroundColor: colors.background, position: 'relative' },
-    folderMiniCircle: { width: 15, height: 15, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
+    folderMiniCircle: { width: 15, height: 15, borderRadius: 6, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
     folderMiniLeft: { marginRight: 1 },
     folderMiniInitial: { color: '#FFFFFF', fontSize: 7, fontWeight: '800' },
     folderOverflow: { position: 'absolute', right: -5, bottom: -4, minWidth: 17, height: 17, borderRadius: 9, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.iconBg },

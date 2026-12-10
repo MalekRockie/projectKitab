@@ -20,6 +20,7 @@ import CommentRestrictionSheet from './CommentRestrictionSheet';
 import PostOptionsMenu from './PostOptionsMenu';
 import { getBlockThumbnailUrl, getBlockType } from '../../utils/postBlocks';
 import { resolveMediaUrl } from '../../services/api/media';
+import { avatarImageSource } from '../../components/common/UserAvatar';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -294,7 +295,7 @@ const PostComponent = memo(({ postId, onRemoveBookmark, onMuted }) => {
                     style={{ alignSelf: 'flex-start' }}
                 >
                     <Image
-                        source={displayPost.user_avatar ? { uri: displayPost.user_avatar } : require('../../icons/avatar.png')}
+                        source={avatarImageSource(displayPost.user_avatar, require('../../icons/avatar.png'))}
                         style={styles.avatar}
                     />
                 </Pressable>

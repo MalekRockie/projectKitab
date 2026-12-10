@@ -1,8 +1,9 @@
 import React, { useMemo } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import Avatar, { AVATAR_TINTS } from '../messages/Avatar';
+import { AVATAR_TINTS } from '../messages/Avatar';
 import { UserCard } from '../../services/api/search/search';
+import CachedAvatar from '../common/UserAvatar';
 import { openUserProfile } from '../../utils/profileNavigation';
 import { useTheme } from '../../theme/useTheme';
 import { ThemeColors } from '../../theme/colors';
@@ -10,10 +11,7 @@ import { ThemeColors } from '../../theme/colors';
 export const getInitials = (name: string) => name.trim().slice(0, 2).toUpperCase() || '?';
 
 export function UserAvatar({ user, size }: { user: UserCard['author']; size: number }) {
-    if (user.avatar_url) {
-        return <Image source={{ uri: user.avatar_url }} style={{ width: size, height: size, borderRadius: size / 2 }} />;
-    }
-    return <Avatar initials={getInitials(user.display_name || user.handle)} tint={AVATAR_TINTS.other} size={size} />;
+    return <CachedAvatar uri={user.avatar_url} initials={getInitials(user.display_name || user.handle)} tint={AVATAR_TINTS.other} size={size} />;
 }
 
 export default function UserResultRow({ card }: { card: UserCard }) {

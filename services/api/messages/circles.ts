@@ -5,6 +5,7 @@ export type Circle = {
     owner_id: string;
     name: string;
     is_animated_icon: boolean;
+    icon_url?: string | null;
     joined_at: string;
     display_order: number;
     folder_id: string | null;
@@ -70,14 +71,19 @@ export type CircleDetails = {
     owner_id: string;
     name: string;
     icon_url: string | null;
+    icon_media_id?: string | null;
     is_animated_icon: boolean;
     banner_url: string | null;
+    banner_media_id?: string | null;
     member_count: number;
     is_owner: boolean;
 };
 
 // Owner-only. Send just the fields being changed.
-export type CircleUpdate = Partial<Pick<CircleDetails, 'name' | 'icon_url' | 'is_animated_icon' | 'banner_url'>>;
+export type CircleUpdate = Partial<Pick<CircleDetails, 'name' | 'is_animated_icon'>> & {
+    icon_media_id?: string;
+    banner_media_id?: string;
+};
 
 
 export type CircleFolder = {
@@ -166,8 +172,10 @@ export async function getCircle(circleId: string): Promise<CircleDetails> {
         owner_id: circle.owner_id,
         name: circle.name,
         icon_url: circle.icon_url ?? null,
+        icon_media_id: circle.icon_media_id ?? null,
         is_animated_icon: Boolean(circle.is_animated_icon),
         banner_url: circle.banner_url ?? null,
+        banner_media_id: circle.banner_media_id ?? null,
         member_count: Number(circle.member_count) || 0,
         is_owner: Boolean(circle.is_owner),
     };
@@ -182,6 +190,7 @@ export type CircleMember = {
     username: string;
     display_name?: string | null;
     nickname?: string | null;
+    avatar_url?: string | null;
     joined_at: string;
     is_owner: boolean;
     role_ids: string[];
