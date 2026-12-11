@@ -5,10 +5,11 @@ import {
 import Video from 'react-native-video';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { getBlockThumbnailUrl } from '../../utils/postBlocks';
+import { getAuthorDisplayName } from '../../utils/authorName';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
-const CustomSocialVideoPlayer = ({ block, post, forceFullscreenUI = false, isEmbedded = false}) => {
+const CustomSocialVideoPlayer = ({ block, post, author, forceFullscreenUI = false, isEmbedded = false}) => {
     const videoRef = useRef(null);
     
     // Core States
@@ -190,7 +191,7 @@ const CustomSocialVideoPlayer = ({ block, post, forceFullscreenUI = false, isEmb
                     <View style={styles.userInfo} pointerEvents="box-none">
                         <View style={styles.avatarPlaceholder} />
                         <View>
-                            <Text style={styles.usernameText}>{post?.user?.username || 'username'}</Text>
+                            <Text style={styles.usernameText}>{getAuthorDisplayName(author ?? post, 'username')}</Text>
                             <Text style={styles.captionText} numberOfLines={2}>
                                 {post?.caption || 'Check out this video!'}
                             </Text>

@@ -15,6 +15,7 @@ export function toFeedPost(card: PostCard) {
         id: card.id,
         user_id: card.author.id,
         username: card.author.handle,
+        display_name: card.author.display_name,
         user_avatar: card.author.avatar_url,
         likes_count: card.likes_count,
         comments_count: card.comments_count,
@@ -30,7 +31,7 @@ export function toFeedComment(card: PostCard) {
         id: card.id,
         post_id: card.root_post_id ?? card.parent_id,
         user_id: card.author.id,
-        user: { id: card.author.id, username: card.author.handle },
+        user: { id: card.author.id, username: card.author.handle, display_name: card.author.display_name },
         created_at: card.created_at,
         blocks: toFeedBlocks(card),
     };

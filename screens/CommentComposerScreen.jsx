@@ -14,6 +14,7 @@ import { useFocusEffect } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { createComment } from "../services/api/feed/post/post";
 import { useTheme } from "../theme/useTheme";
+import { getAuthorDisplayName } from "../utils/authorName";
 
 const useComposerStyles = () => {
     const colors = useTheme();
@@ -189,7 +190,7 @@ export const CommentComposer = ({ route, navigation }) => {
                     <View style={styles.postBody}>
                         <View style={styles.postMetaRow}>
                             <Text style={styles.username} numberOfLines={1}>
-                                {user.username ?? "unknown"}
+                                {getAuthorDisplayName(post, "unknown")}
                             </Text>
                             <Text style={styles.metaDot}>·</Text>
                             <Text style={styles.timeText}>{timeAgo}</Text>

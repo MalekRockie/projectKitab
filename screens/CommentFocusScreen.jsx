@@ -16,6 +16,10 @@ import { getCommentReplies } from "../services/api/feed/post/post";
 import ActionBar from "../components/posts/ActionBar/ActionBar";
 import { openUserProfile } from "../utils/profileNavigation";
 import { avatarImageSource } from '../components/common/UserAvatar';
+import { getAuthorDisplayName } from '../utils/authorName';
+import { getAuthorAvatar } from '../utils/authorAvatar';
+import { getUnavailableThreadText, normalizeParentCommentId } from '../utils/replyContext';
+import { resolvePostBlocks } from '../utils/postBlocks';
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
@@ -246,7 +250,7 @@ const PostCard = ({ post, onPress, onOpenProfile }) => {
                     <View style={styles.cardContent}>
                         <Text style={styles.username}>
                             <Text onPress={(event) => { event.stopPropagation(); onOpenProfile(post.user?.id ?? post.user?.user_id ?? post.user_id); }}>
-                                {post.user?.username}
+                                {getAuthorDisplayName(post)}
                             </Text>{" "}
                             <Text style={styles.inlineTimestamp}>
                                 • {getTimeAgoForAncestor(post.createdAt)}
@@ -254,7 +258,7 @@ const PostCard = ({ post, onPress, onOpenProfile }) => {
                         </Text>
                         
                         
-                        {renderPostBlocks(post.postblocks, expanded, toggleExpand)}
+                        {renderPostBlocks(resolvePostBlocks(post.postblocks, post.media), expanded, toggleExpand)}
                         
                         <View style={threadStyles.AncestorActionBar}>
                             <ActionBar
@@ -294,7 +298,7 @@ const AncestorComment = ({ comment, onPress, onOpenProfile }) => {
         >
             <View style={styles.cardRow}>
                 <AvatarColumn 
-                    source={avatarImageSource(comment.user?.user_avatar, require("../icons/avatar.png"))}
+                    source={avatarImageSource(getAuthorAvatar(comment), require("../icons/avatar.png"))}
                     size={AVATAR_SIZE_SM}
                     lineAbove={true}
                     lineBelow={true}
@@ -303,7 +307,7 @@ const AncestorComment = ({ comment, onPress, onOpenProfile }) => {
 
                 <View style={styles.ancestorContent}>
                     <View style={styles.ancestorHeader}>
-                        <Text onPress={(event) => { event.stopPropagation(); onOpenProfile(comment.user?.id ?? comment.user?.user_id ?? comment.user_id); }} style={styles.ancestorUsername}>{comment.user?.username}</Text>
+                        <Text onPress={(event) => { event.stopPropagation(); onOpenProfile(comment.user?.id ?? comment.user?.user_id ?? comment.user_id); }} style={styles.ancestorUsername}>{getAuthorDisplayName(comment)}</Text>
                         <Text style={styles.ancestorTimestamp}>• {getTimeAgoForAncestor(comment.created_at)}</Text>
                     </View>
                     <View style={styles.ancestorBody}>
@@ -325,13 +329,27 @@ const AncestorComment = ({ comment, onPress, onOpenProfile }) => {
         </Pressable>
 )};
 
+const AncestorContext = ({ ancestor }) => (
+    <View style={styles.ancestorContainer}>
+        <View style={styles.cardRow}>
+            <AvatarColumn source={require('../icons/avatar.png')} size={AVATAR_SIZE_SM} lineAbove lineBelow />
+            <View style={styles.ancestorContent}>
+                {ancestor.status === 'available' && ancestor.username ? (
+                    <Text style={styles.ancestorUsername}>@{ancestor.username.replace(/^@+/, '')}</Text>
+                ) : null}
+                <Text style={styles.ancestorTimestamp}>{getUnavailableThreadText(ancestor.status, ancestor.type)}</Text>
+            </View>
+        </View>
+    </View>
+);
+
 
 const FocusedComment = ({ comment, onLayout, onOpenProfile }) => {
     return (
         <View onLayout={onLayout} style={styles.focusedContainer}>
             <View style={styles.cardRow}>
                 <AvatarColumn 
-                    source={avatarImageSource(comment.user.user_avatar, require("../icons/avatar.png"))}
+                    source={avatarImageSource(getAuthorAvatar(comment), require("../icons/avatar.png"))}
                     size={AVATAR_SIZE}
                     lineAbove={true}
                     lineBelow={false}
@@ -339,7 +357,7 @@ const FocusedComment = ({ comment, onLayout, onOpenProfile }) => {
                 />
                 
                 <View style={[styles.focusedMeta, {marginTop: TOP_SPACE_THREAD}]}>
-                    <Text onPress={(event) => { event.stopPropagation(); onOpenProfile(comment.user?.id ?? comment.user?.user_id ?? comment.user_id); }} style={styles.focusedUsername}>{comment.user?.username}</Text>
+                    <Text onPress={(event) => { event.stopPropagation(); onOpenProfile(comment.user?.id ?? comment.user?.user_id ?? comment.user_id); }} style={styles.focusedUsername}>{getAuthorDisplayName(comment)}</Text>
                     <Text style={styles.focusedTimestamp}>{getTimeAgo(comment.created_at)}</Text>
                 </View>
             </View>
@@ -390,11 +408,11 @@ const ReplyItem = ({ reply, onPress, onOpenProfile }) => {
             <View style={replyStyles.header}>
                 <Pressable onPress={(event) => { event.stopPropagation(); onOpenProfile(reply.user?.id ?? reply.user?.user_id ?? reply.user_id); }} accessibilityRole="button" accessibilityLabel="Open profile">
                     <Image
-                        source={avatarImageSource(reply.user?.avatar, require("../icons/avatar.png"))}
+                        source={avatarImageSource(getAuthorAvatar(reply), require("../icons/avatar.png"))}
                         style={replyStyles.avatar}
                     />
                 </Pressable>
-                <Text onPress={(event) => { event.stopPropagation(); onOpenProfile(reply.user?.id ?? reply.user?.user_id ?? reply.user_id); }} style={replyStyles.username}>{reply.user?.username}</Text>
+                <Text onPress={(event) => { event.stopPropagation(); onOpenProfile(reply.user?.id ?? reply.user?.user_id ?? reply.user_id); }} style={replyStyles.username}>{getAuthorDisplayName(reply)}</Text>
                 <Text style={replyStyles.timestamp}>• {getTimeAgo(reply.created_at)}</Text>
             </View>
             {renderPostBlocks(reply.blocks, expanded, setExpanded)}
@@ -421,7 +439,7 @@ const ReplyItem = ({ reply, onPress, onOpenProfile }) => {
 
 
 export const CommentFocusScreen = ({ route }) => {
-    const { comment, post, ancestors: passedAncestors } = route.params;
+    const { comment, post, ancestors: passedAncestors, ancestorChainIncompleteReason } = route.params;
     const navigation = useNavigation();
     const handleOpenProfile = (userId) => openUserProfile(navigation, userId);
 
@@ -429,7 +447,7 @@ export const CommentFocusScreen = ({ route }) => {
     const [loadingReplies, setLoadingReplies] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
 
-    const isTopLevel = comment.parent_comment_id == null;
+    const isTopLevel = normalizeParentCommentId(comment.parent_comment_id) == null;
     const [ancestors, setAncestors] = useState(passedAncestors ?? []);
     const [loadingAncestors, setLoadingAncestors] = useState(!isTopLevel && !passedAncestors);
     const [showAllAncestors, setShowAllAncestors] = useState(false);
@@ -490,11 +508,7 @@ export const CommentFocusScreen = ({ route }) => {
 
     const handleReplyPress = (reply) => {
         const nextAncestors = [...ancestors, comment];
-        const trimmed =
-            nextAncestors.length > MAX_ANCESTORS_SHOWN && !showAllAncestors
-                ? nextAncestors.slice(-MAX_ANCESTORS_SHOWN)
-                : nextAncestors;
-        navigation.push("CommentScreen", { comment: reply, post, ancestors: trimmed });
+        navigation.push("CommentScreen", { comment: reply, post, ancestors: nextAncestors, ancestorChainIncompleteReason });
     };
 
     const visibleAncestors =
@@ -505,7 +519,7 @@ export const CommentFocusScreen = ({ route }) => {
     const hiddenCount = ancestors.length - MAX_ANCESTORS_SHOWN;
 
     const items = [
-        { type: 'post', id: 'post', data: post },
+        ...(post ? [{ type: 'post', id: 'post', data: post }] : []),
         ...(hiddenCount > 0 && !showAllAncestors
             ? [{ type: 'view_more', id: 'view_more' }]
             : []),
@@ -546,12 +560,15 @@ export const CommentFocusScreen = ({ route }) => {
                             style={styles.viewMoreContext}
                         >
                             <Text style={styles.viewMoreContextText}>
-                                ↑ View {hiddenCount} more {hiddenCount === 1 ? "reply" : "replies"} in thread
+                                ↑ View {hiddenCount} more in thread
                             </Text>
                         </Pressable>
                     </View>
                 );
             case 'ancestor':
+                if (item.data.contextOnly) {
+                    return <AncestorContext ancestor={item.data} />;
+                }
                 return (
                     <View onLayout={(e) => console.log('ancestor height:', e.nativeEvent.layout.height)}>
                         <AncestorComment
@@ -562,6 +579,7 @@ export const CommentFocusScreen = ({ route }) => {
                                     comment: a,
                                     post,
                                     ancestors: ancestors.slice(0, ancestors.indexOf(a)),
+                                    ancestorChainIncompleteReason,
                                 })
                             }
                         />
@@ -593,9 +611,16 @@ export const CommentFocusScreen = ({ route }) => {
                 >
                     <Icon name="arrow-back" size={24} color="black" />
                 </Pressable>
-                <Text style={styles.headerText}>{post.user.username}'s thread</Text>
+                <Text style={styles.headerText}>
+                    {getAuthorDisplayName(post) || comment.thread_context?.post_author_username
+                        ? `${getAuthorDisplayName(post) || comment.thread_context.post_author_username}'s thread`
+                        : 'Comment thread'}
+                </Text>
             </View>
 
+            {ancestorChainIncompleteReason ? (
+                <Text style={styles.incompleteThread}>Some earlier parts of this thread are unavailable.</Text>
+            ) : null}
             {loadingReplies ? (
                 <ActivityIndicator size="large" color="#1a1a1a" style={{ marginTop: 40 }} />
             ) : (
@@ -647,6 +672,12 @@ const styles = StyleSheet.create({
         marginLeft: 10,
         fontSize: 18,
         fontWeight: "500",
+    },
+    incompleteThread: {
+        paddingHorizontal: 16,
+        paddingVertical: 8,
+        color: '#666',
+        fontSize: 13,
     },
     backButton: {
         marginLeft: 10,

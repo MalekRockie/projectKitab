@@ -40,9 +40,13 @@ const normalizePosts = (postsArray) => {
         }
 
         entities.users[post.user_id] = {
+            ...entities.users[post.user_id],
             id: post.user_id,
             username: post.username,
             avatar: post.user_avatar,
+            ...(post.display_name !== undefined
+                ? { display_name: post.display_name }
+                : post.user?.display_name !== undefined ? { display_name: post.user.display_name } : {}),
         };
         
         postblocks.forEach(block => {
@@ -66,6 +70,13 @@ const normalizePosts = (postsArray) => {
 
 const enrichedPostsCache = new Map();
 
+const mergeUsers = (existing, incoming) => {
+    const users = { ...existing };
+    for (const [id, user] of Object.entries(incoming)) {
+        users[id] = { ...existing[id], ...user };
+    }
+    return users;
+};
 
 const enrichPost = (postId, entities) => {
     const post = entities.posts[postId];
@@ -75,7 +86,7 @@ const enrichPost = (postId, entities) => {
     }
 
     const user = entities.users[post.userId];
-    const cacheKey = `${postId}-${post.likesCount}-${post.commentCount}-${post.isLiked}-${post.isBookmarked}-${post.editedAt}-${post.layout_mode}-${post.shared_post_muted}-${post.shared_post_blocked}-${JSON.stringify([post.user_avatar, user?.avatar])}`;
+    const cacheKey = `${postId}-${post.likesCount}-${post.commentCount}-${post.isLiked}-${post.isBookmarked}-${post.editedAt}-${post.layout_mode}-${post.shared_post_muted}-${post.shared_post_blocked}-${JSON.stringify([post.user_avatar, user?.avatar, user?.username, user?.display_name])}`;
     if (enrichedPostsCache.has(cacheKey)) {
         return enrichedPostsCache.get(cacheKey);
     }
@@ -180,7 +191,7 @@ export const usePStore = create(
                         ...state,
                         entities: {
                             posts: { ...state.entities.posts, ...normalized.posts },
-                            users: { ...state.entities.users, ...normalized.users },
+                            users: mergeUsers(state.entities.users, normalized.users),
                             postblocks: { ...state.entities.postblocks, ...normalized.postblocks },
                         },
                         pagination : {
@@ -227,7 +238,7 @@ export const usePStore = create(
                 set(state => ({
                     entities: {
                         posts: { ...state.entities.posts, ...normalized.posts },
-                        users: { ...state.entities.users, ...normalized.users },
+                        users: mergeUsers(state.entities.users, normalized.users),
                         postblocks: { ...state.entities.postblocks, ...normalized.postblocks },
                     },
                 }));

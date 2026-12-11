@@ -9,8 +9,11 @@ import { darkColors } from '../../theme/colors';
 import { openUserProfile } from '../../utils/profileNavigation';
 import ReportContentSheet from './ReportContentSheet';
 
-import { getBlockType } from '../../utils/postBlocks';
+import { getBlockType, resolvePostBlocks } from '../../utils/postBlocks';
 import { avatarImageSource } from '../../components/common/UserAvatar';
+import { getAuthorDisplayName } from '../../utils/authorName';
+import { getAuthorAvatar } from '../../utils/authorAvatar';
+import { getReplyContextText } from '../../utils/replyContext';
 
 const getTimeAgo = (dateString) => {
     const now = new Date();
@@ -30,8 +33,7 @@ const getTimeAgo = (dateString) => {
     });
 };
 
-// `post` is optional: without it the comment is shown but can't open its thread.
-const CommentItem = React.memo(({ comment, post, onRemoveBookmark }) => {
+const CommentItem = React.memo(({ comment, post, onRemoveBookmark, showReplyContext = false, allowThreadWithoutPost = false, ancestors, ancestorChainIncompleteReason, threadPosition, threadContinuesAbove = false, actionBar }) => {
     const [isPressed, setIsPressed] = useState(false);
     const [reportVisible, setReportVisible] = useState(false);
     const pressTimer = useRef(null);
@@ -39,6 +41,7 @@ const CommentItem = React.memo(({ comment, post, onRemoveBookmark }) => {
     const colors = useTheme();
     const styles = useMemo(() => createStyles(colors), [colors]);
     const pillPressed = colors === darkColors ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)';
+    const replyContext = showReplyContext ? getReplyContextText(comment) : '';
 
     // TODO: not wired to any UI yet — intended for an expandable replies thread.
     const fetchReplies = async (commentID) => {
@@ -47,10 +50,13 @@ const CommentItem = React.memo(({ comment, post, onRemoveBookmark }) => {
     };
 
     const navigateToComment = () => {
-        if (!post) {
+        if (!post && !allowThreadWithoutPost) {
             return;
         }
-        navigation.navigate('MainApp', { screen: 'CommentScreen', params: { comment, post } });
+        navigation.navigate('MainApp', {
+            screen: 'CommentScreen',
+            params: { comment, post, ...(ancestors ? { ancestors } : {}), ...(ancestorChainIncompleteReason ? { ancestorChainIncompleteReason } : {}) },
+        });
     };
 
     const handleOpenProfile = (event) => {
@@ -83,7 +89,7 @@ const CommentItem = React.memo(({ comment, post, onRemoveBookmark }) => {
                 );
             case 'video':
                 return (
-                    <CustomSocialVideoPlayer key={block.id} block={block} post={post} />
+                    <CustomSocialVideoPlayer key={block.id} block={block} post={post} author={comment} />
                 );
             default:
                 return null;
@@ -104,18 +110,35 @@ const CommentItem = React.memo(({ comment, post, onRemoveBookmark }) => {
                 setIsPressed(false);
             }}
             onPress={navigateToComment}
-            style={[styles.container, { backgroundColor: isPressed ? colors.iconBg : colors.surface }]}>
+            style={[styles.container, threadPosition === 'parent' && styles.threadParent, { backgroundColor: isPressed ? colors.iconBg : colors.surface }]}>
+            <View style={styles.avatarColumn}>
+            {threadPosition ? (
+                <View
+                    testID={`thread-line-${threadPosition}`}
+                    style={[
+                        styles.threadLine,
+                        threadPosition === 'parent' ? styles.threadLineBelow : styles.threadLineAbove,
+                        threadPosition === 'parent' && threadContinuesAbove && styles.threadLineContinues,
+                    ]}
+                />
+            ) : null}
             <Pressable onPress={handleOpenProfile} accessibilityRole="button" accessibilityLabel="Open profile">
                 <Image
-                    source={avatarImageSource(comment.user_avatar, require('../../icons/avatar.png'))}
+                    source={avatarImageSource(getAuthorAvatar(comment), require('../../icons/avatar.png'))}
                     style={styles.avatar}
                 />
             </Pressable>
+            </View>
 
             <View style={styles.body}>
+                {replyContext ? (
+                    <Text style={styles.replyContext}>
+                        Replied to <Text style={styles.replyHandles}>{replyContext}</Text>
+                    </Text>
+                ) : null}
                 <View style={styles.header}>
                     <Pressable onPress={handleOpenProfile} accessibilityRole="button">
-                        <Text style={styles.username}>{comment.user?.username}</Text>
+                        <Text style={styles.username}>{getAuthorDisplayName(comment)}</Text>
                     </Pressable>
                     <Text style={styles.timestamp}> • {getTimeAgo(comment.created_at)}</Text>
                     <Pressable
@@ -131,9 +154,9 @@ const CommentItem = React.memo(({ comment, post, onRemoveBookmark }) => {
                     </Pressable>
                 </View>
 
-                {(comment.blocks ?? []).map(renderBlock)}
+                {resolvePostBlocks(comment.blocks, comment.media).map(renderBlock)}
 
-                <View style={styles.actionBar}>
+                {actionBar ?? <View style={styles.actionBar}>
                     <Pressable
                         android_disableSound={true}
                         onPress={() => console.log("open comment input screen")}
@@ -182,7 +205,7 @@ const CommentItem = React.memo(({ comment, post, onRemoveBookmark }) => {
                     >
                         <Icon name="share" size={18} color={colors.textSecondary} />
                     </Pressable>
-                </View>
+                </View>}
             </View>
         </Pressable>
         <ReportContentSheet
@@ -203,6 +226,29 @@ const createStyles = (colors) => StyleSheet.create({
         borderBottomColor: colors.divider,
         backgroundColor: colors.surface,
     },
+    threadParent: {
+        borderBottomWidth: 0,
+    },
+    avatarColumn: {
+        alignSelf: 'stretch',
+    },
+    threadLine: {
+        position: 'absolute',
+        left: 21,
+        width: 2,
+        backgroundColor: colors.divider,
+    },
+    threadLineBelow: {
+        top: 22,
+        bottom: -12,
+    },
+    threadLineAbove: {
+        top: -12,
+        height: 34,
+    },
+    threadLineContinues: {
+        top: -12,
+    },
     avatar: {
         width: 44,
         height: 44,
@@ -219,6 +265,14 @@ const createStyles = (colors) => StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'baseline',
         marginBottom: 6,
+    },
+    replyContext: {
+        color: colors.textSecondary,
+        fontSize: 13,
+        marginBottom: 4,
+    },
+    replyHandles: {
+        color: colors.accent,
     },
     username: {
         fontWeight: '700',

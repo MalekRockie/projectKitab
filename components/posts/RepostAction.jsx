@@ -24,7 +24,7 @@ import { useTheme } from '../../theme/useTheme';
 import { createQuoteRepost, repostPost } from '../../services/api/feed/post/repost';
 import EmbeddedPost from './EmbeddedPost';
 
-const RepostAction = ({ post, iconSize = 18, actionStyle, textStyle, label = 'Repost' }) => {
+const RepostAction = ({ post, iconSize = 18, actionStyle, textStyle, label = 'Repost', count = 0 }) => {
     const colors = useTheme();
     const styles = useMemo(() => createStyles(colors), [colors]);
     const insets = useSafeAreaInsets();
@@ -134,7 +134,7 @@ const RepostAction = ({ post, iconSize = 18, actionStyle, textStyle, label = 'Re
                 accessibilityLabel={label}
             >
                 <Icon name="repeat" size={iconSize} color={colors.textSecondary} />
-                {textStyle ? <Text style={textStyle}>0</Text> : null}
+                {textStyle ? <Text style={textStyle}>{count}</Text> : null}
             </Pressable>
             <Modal visible={sheetOpen} transparent animationType="none" onRequestClose={dismiss}>
                 <View style={StyleSheet.absoluteFill} pointerEvents="box-none">

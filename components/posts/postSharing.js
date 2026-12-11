@@ -1,4 +1,5 @@
 import { getBlockType } from '../../utils/postBlocks';
+import { getAuthorDisplayName } from '../../utils/authorName';
 
 export function getPostShareInfo(post) {
     const originalCandidate = post?.repost_of
@@ -34,12 +35,8 @@ export function getPostShareInfo(post) {
         sharedPostId,
         isQuotePost,
         isPlainRepost: Boolean(hasSharedPost && !isQuotePost),
-        reposter: post?.reposted_by?.username
-            ?? post?.reposted_by?.display_name
-            ?? post?.reposted_by_username
-            ?? post?.user?.username
-            ?? post?.username
-            ?? 'Someone',
+        reposter: getAuthorDisplayName({ user: post?.reposted_by, username: post?.reposted_by_username })
+            || getAuthorDisplayName(post, 'Someone'),
     };
 }
 
@@ -57,6 +54,7 @@ export function normalizePostForDetail(post) {
         user: source.user ?? {
             id: source.user_id,
             username: source.username,
+            display_name: source.display_name,
             avatar: source.user_avatar ?? source.avatar_url,
         },
         user_avatar: source.user_avatar ?? source.avatar_url ?? source.user?.avatar ?? source.user?.avatar_url,

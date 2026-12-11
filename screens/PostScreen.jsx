@@ -23,6 +23,7 @@ import { useTheme } from '../theme/useTheme';
 import { formatPostTimestamp } from '../utils/date';
 import { getMediaBlocks, getTextBlocks, resolvePostBlocks } from '../utils/postBlocks';
 import { avatarImageSource } from '../components/common/UserAvatar';
+import { getAuthorDisplayName } from '../utils/authorName';
 
 export const PostScreen = ({ route }) => {
     const post = route.params?.post;
@@ -72,7 +73,7 @@ export const PostScreen = ({ route }) => {
 
     return (
         <View style={styles.container}>
-            <ScreenHeader title={`${displayPost.user?.username}'s post`} titleInBackButton />
+            <ScreenHeader title={`${getAuthorDisplayName(displayPost)}'s post`} titleInBackButton />
 
             <FlatList
                 style={styles.list}
@@ -105,7 +106,7 @@ export const PostScreen = ({ route }) => {
                                     source={avatarImageSource(displayPost.user_avatar, require('../icons/avatar.png'))}
                                     style={styles.avatar}
                                 />
-                                <Text style={styles.username}>{displayPost.user?.username}</Text>
+                                <Text style={styles.username}>{getAuthorDisplayName(displayPost)}</Text>
                                 <PostOptionsMenu post={displayPost} />
                             </View>
 

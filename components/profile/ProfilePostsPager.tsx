@@ -2,13 +2,15 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions, NativeScrollEvent, NativeSyntheticEvent, ListRenderItemInfo } from 'react-native';
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import { getMyPosts, getUserPosts } from '../../services/api/user/currentUser';
+import { getMyPosts, getUserComments, getUserPosts } from '../../services/api/user/currentUser';
 import { usePStore } from '../../services/storage/store/postStore';
 import PostComponent from '../posts/postComp';
+import ProfileCommentThread, { ProfileThreadComment } from './ProfileCommentThread';
 import { useTheme } from '../../theme/useTheme';
 import { ThemeColors } from '../../theme/colors';
 import { useNavigation } from '@react-navigation/native';
 import { openUserProfile } from '../../utils/profileNavigation';
+import { getAuthorDisplayName } from '../../utils/authorName';
 
 type PageKey = 'posts' | 'media' | 'comments';
 type ProfileMode = 'posts' | 'media' | 'images' | 'videos' | 'comments' | 'replies';
@@ -21,7 +23,8 @@ type IncludedComment = {
     body?: string;
     comment?: string;
     username?: string;
-    user?: { id?: string | number; user_id?: string | number; username?: string };
+    display_name?: string | null;
+    user?: { id?: string | number; user_id?: string | number; username?: string; display_name?: string | null };
     user_id?: string | number;
     created_at?: string;
     blocks?: Array<{ content?: string }>;
@@ -122,17 +125,125 @@ function CommentActivity({ comments, includeReplies, styles }: {
         <View style={styles.comments}>
             {comments.map((comment, index) => (
                 <View key={comment.id ?? `${comment.created_at ?? 'comment'}-${index}`} style={styles.comment}>
-                    <Text onPress={() => openUserProfile(navigation, comment.user?.id ?? comment.user?.user_id ?? comment.user_id)} style={styles.commentAuthor}>{comment.user?.username ?? comment.username ?? 'Comment'}</Text>
+                    <Text onPress={() => openUserProfile(navigation, comment.user?.id ?? comment.user?.user_id ?? comment.user_id)} style={styles.commentAuthor}>{getAuthorDisplayName(comment, 'Comment')}</Text>
                     <Text style={styles.commentText}>{getCommentText(comment)}</Text>
                     {includeReplies && comment.replies?.map((reply, replyIndex) => (
                         <View key={reply.id ?? `${reply.created_at ?? 'reply'}-${replyIndex}`} style={styles.reply}>
-                            <Text onPress={() => openUserProfile(navigation, reply.user?.id ?? reply.user?.user_id ?? reply.user_id)} style={styles.commentAuthor}>{reply.user?.username ?? reply.username ?? 'Reply'}</Text>
+                            <Text onPress={() => openUserProfile(navigation, reply.user?.id ?? reply.user?.user_id ?? reply.user_id)} style={styles.commentAuthor}>{getAuthorDisplayName(reply, 'Reply')}</Text>
                             <Text style={styles.commentText}>{getCommentText(reply)}</Text>
                         </View>
                     ))}
                 </View>
             ))}
         </View>
+    );
+}
+
+function OtherProfileComments({ userId, profileAvatar, active, colors, styles }: {
+    userId: string;
+    profileAvatar?: string | null;
+    active: boolean;
+    colors: ThemeColors;
+    styles: ReturnType<typeof createStyles>;
+}) {
+    const [entries, setEntries] = useState<ProfileThreadComment[]>([]);
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState(false);
+    const [loaded, setLoaded] = useState(false);
+    const [hasNext, setHasNext] = useState(false);
+    const pageRef = useRef(0);
+    const inFlight = useRef<symbol | null>(null);
+    const generation = useRef(0);
+    const started = useRef(false);
+    const failedReset = useRef(true);
+
+    useEffect(() => {
+        generation.current += 1;
+        return () => {
+            generation.current += 1;
+            inFlight.current = null;
+            started.current = false;
+        };
+    }, [userId]);
+
+    const loadPage = useCallback(async (reset = false) => {
+        if (inFlight.current) {return;}
+        const request = Symbol();
+        const requestGeneration = generation.current;
+        const isCurrent = () => generation.current === requestGeneration;
+        const page = reset ? 1 : pageRef.current + 1;
+        inFlight.current = request;
+        setLoading(true);
+        setError(false);
+        try {
+            const response = await getUserComments(userId, { page, limit: 20 });
+            if (!isCurrent()) {return;}
+            if (!Array.isArray(response?.comments) || typeof response.has_more !== 'boolean'
+                || response.comments.some((comment: ProfileThreadComment) => comment?.id == null)) {
+                throw new Error('The comments response did not include valid comments and pagination.');
+            }
+            setEntries(current => reset ? response.comments : [...current, ...response.comments]);
+            pageRef.current = page;
+            setHasNext(response.has_more);
+            setLoaded(true);
+        } catch (fetchError) {
+            if (!isCurrent()) {return;}
+            console.warn('Could not load profile comments', fetchError);
+            failedReset.current = reset;
+            setError(true);
+        } finally {
+            if (inFlight.current === request) {inFlight.current = null;}
+            if (isCurrent()) {setLoading(false);}
+        }
+    }, [userId]);
+
+    useEffect(() => {
+        if (!active || started.current) {return;}
+        started.current = true;
+        loadPage(true);
+    }, [active, loadPage]);
+
+    const renderEntry = useCallback(({ item }: ListRenderItemInfo<ProfileThreadComment>) => (
+        <ProfileCommentThread comment={item} profileUserId={userId} profileAvatar={profileAvatar} />
+    ), [userId, profileAvatar]);
+
+    return (
+        <FlatList
+            style={styles.postsList}
+            data={entries}
+            keyExtractor={item => String(item.id)}
+            renderItem={renderEntry}
+            onEndReached={() => {
+                if (entries.length > 0 && hasNext && !loading && !error) {loadPage();}
+            }}
+            onEndReachedThreshold={0.2}
+            refreshControl={<RefreshControl refreshing={loading && loaded} onRefresh={() => loadPage(true)} tintColor={colors.accent} colors={[colors.accent]} />}
+            ListEmptyComponent={
+                loading || (!loaded && !error) ? <ActivityIndicator style={styles.emptyState} color={colors.accent} /> :
+                error ? null :
+                <Text style={[styles.emptyState, styles.stateText]}>
+                    {hasNext ? 'No comments on this page.' : 'No comments to show yet.'}
+                </Text>
+            }
+            ListFooterComponent={
+                error ? (
+                    <View style={styles.emptyState}>
+                        <Text style={styles.stateText}>We couldn’t load comments right now. Check your connection and try again.</Text>
+                        <Pressable onPress={() => loadPage(failedReset.current)} accessibilityRole="button">
+                            <Text style={styles.retryText}>Try again</Text>
+                        </Pressable>
+                    </View>
+                ) : loading && loaded ? <ActivityIndicator style={styles.footerLoader} color={colors.accent} /> : (
+                    <>
+                        {hasNext ? (
+                            <Pressable style={styles.footerLoader} onPress={() => loadPage()} accessibilityRole="button">
+                                <Text style={styles.retryText}>Load more comments</Text>
+                            </Pressable>
+                        ) : null}
+                    </>
+                )
+            }
+        />
     );
 }
 
@@ -463,7 +574,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     },
 });
 
-const ProfilePostsPager: React.FC<{ isSelf: boolean; userId?: string }> = ({ isSelf, userId }) => {
+const ProfilePostsPager: React.FC<{ isSelf: boolean; userId?: string; profileAvatar?: string | null }> = ({ isSelf, userId, profileAvatar }) => {
     const { width } = useWindowDimensions();
     const colors = useTheme();
     const styles = useMemo(() => createStyles(colors), [colors]);
@@ -588,14 +699,18 @@ const ProfilePostsPager: React.FC<{ isSelf: boolean; userId?: string }> = ({ isS
 
                         return (
                             <View key={page} style={[styles.page, { width }]}>
-                                <ProfileFeedPage
-                                    mode={mode}
-                                    active={activeIndex === index}
-                                    isSelf={isSelf}
-                                    userId={userId}
-                                    colors={colors}
-                                    styles={styles}
-                                />
+                                {!isSelf && userId && mode === 'comments' ? (
+                                    <OtherProfileComments key={userId} userId={userId} profileAvatar={profileAvatar} active={activeIndex === index} colors={colors} styles={styles} />
+                                ) : (
+                                    <ProfileFeedPage
+                                        mode={mode}
+                                        active={activeIndex === index}
+                                        isSelf={isSelf}
+                                        userId={userId}
+                                        colors={colors}
+                                        styles={styles}
+                                    />
+                                )}
                             </View>
                         );
                     })}

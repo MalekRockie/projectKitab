@@ -22,6 +22,7 @@ import CommentRestrictionSheet from './CommentRestrictionSheet';
 import PostOptionsMenu from './PostOptionsMenu';
 import { getBlockType, resolvePostBlocks } from '../../utils/postBlocks';
 import { avatarImageSource } from '../../components/common/UserAvatar';
+import { getAuthorDisplayName } from '../../utils/authorName';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -214,7 +215,7 @@ const PostComponent = memo(({ postId, onRemoveBookmark, onMuted }) => {
                     <View style={styles.postHeader}>
                         <View style={styles.postHeaderInfo}>
                             <Pressable onPress={event => handleOpenDisplayProfile(event, displayPost)} accessibilityRole="button">
-                                <Text style={styles.username}>{displayPost.user?.username}</Text>
+                                <Text style={styles.username}>{getAuthorDisplayName(displayPost)}</Text>
                             </Pressable>
                             <Text style={styles.timestamp}> · {formatRelativeTime(displayPost.createdAt)}</Text>
                         </View>

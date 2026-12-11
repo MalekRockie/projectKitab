@@ -6,6 +6,8 @@ import PostBlock from '../components/posts/PostBlock';
 import PostComponent from '../components/posts/postComp';
 import { PostScreen } from '../screens/PostScreen';
 import { resolvePostBlocks } from '../utils/postBlocks';
+import { toFeedComment, toFeedPost } from '../components/search/searchMapping';
+import { getAuthorDisplayName } from '../utils/authorName';
 
 jest.mock('../config/env', () => ({ API_BASE_URL: 'http://api.test' }));
 jest.mock('../services/api/base', () => ({ privateApi: {} }));
@@ -93,8 +95,27 @@ it('resolves media paths and associated thumbnails without changing text or exte
         thumbnailUrl: 'http://api.test/local-media/thumb',
         media: media[0],
     });
+
     expect(result[3].content).toBe('https://cdn.test/a');
     expect(resolvePostBlocks([blocks[2]], null)[0].content).toBe('http://api.test/local-media/video');
+});
+
+it('shows a post author’s display name in the feed and detail', async () => {
+    mockPost = { id: 'named-post', user: { username: 'handle', display_name: 'Author Name' }, createdAt: '2026-01-01', postblocks: [] };
+    let renderer;
+    await act(() => { renderer = ReactTestRenderer.create(<PostComponent postId="named-post" />); });
+    expect(renderer.root.findAllByProps({ children: 'Author Name' }).length).toBeGreaterThan(0);
+    await act(() => { renderer.unmount(); });
+    await act(() => { renderer = ReactTestRenderer.create(<PostScreen route={{ params: { post: mockPost } }} />); });
+    expect(renderer.root.findAllByProps({ children: 'Author Name' }).length).toBeGreaterThan(0);
+    expect(renderer.root.findByType('ScreenHeader').props.title).toBe("Author Name's post");
+    await act(() => { renderer.unmount(); });
+});
+
+it('retains search author display names when opening posts and comments', () => {
+    const card = { id: 'search', author: { id: 'user', handle: 'handle', display_name: 'Search Author' }, blocks: [] };
+    expect(getAuthorDisplayName(toFeedPost(card))).toBe('Search Author');
+    expect(getAuthorDisplayName(toFeedComment(card))).toBe('Search Author');
 });
 
 it('uses resolved media for inline detail blocks and the fullscreen gallery', async () => {

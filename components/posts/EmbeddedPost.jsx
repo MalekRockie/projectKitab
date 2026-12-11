@@ -2,10 +2,12 @@ import React, { useMemo } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../../theme/useTheme';
-import { getBlockThumbnailUrl, getBlockType } from '../../utils/postBlocks';
+import { getBlockThumbnailUrl, getBlockType, resolvePostBlocks } from '../../utils/postBlocks';
 import { avatarImageSource } from '../../components/common/UserAvatar';
+import { getAuthorDisplayName } from '../../utils/authorName';
+import { getAuthorAvatar } from '../../utils/authorAvatar';
 
-const EmbeddedPost = ({ post, onPress, compact = true, embedded = true, accessibilityLabel = 'Open embedded post' }) => {
+const EmbeddedPost = ({ post, onPress, compact = true, embedded = true, threadParent = false, footer, accessibilityLabel = 'Open embedded post' }) => {
     const colors = useTheme();
     const styles = useMemo(() => createStyles(colors), [colors]);
 
@@ -17,7 +19,7 @@ const EmbeddedPost = ({ post, onPress, compact = true, embedded = true, accessib
         );
     }
 
-    const blocks = (post.postblocks ?? post.blocks ?? [])
+    const blocks = resolvePostBlocks(post.postblocks ?? post.blocks, post.media)
         .slice()
         .sort((a, b) => (a.displayOrder ?? a.display_order ?? 0) - (b.displayOrder ?? b.display_order ?? 0));
     const text = blocks
@@ -26,9 +28,8 @@ const EmbeddedPost = ({ post, onPress, compact = true, embedded = true, accessib
         .filter(Boolean)
         .join('\n');
     const media = blocks.find(block => getBlockType(block) === 'image' || getBlockType(block) === 'video');
-    const user = post.user ?? post.author ?? {};
-    const username = post.username ?? user.username ?? 'Unknown user';
-    const avatar = post.user_avatar ?? post.avatar_url ?? user.avatar ?? user.avatar_url;
+    const authorName = getAuthorDisplayName(post, 'Unknown user');
+    const avatar = getAuthorAvatar(post);
     const createdAt = post.createdAt ?? post.created_at;
     const date = createdAt && !Number.isNaN(new Date(createdAt).getTime())
         ? new Date(createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
@@ -36,38 +37,42 @@ const EmbeddedPost = ({ post, onPress, compact = true, embedded = true, accessib
 
     const content = (
         <>
+            {threadParent ? <View testID="thread-line-parent" style={styles.threadLine} /> : null}
             <View style={styles.header}>
                 <Image
                     source={avatarImageSource(avatar, require('../../icons/avatar.png'))}
-                    style={styles.avatar}
+                    style={[styles.avatar, threadParent && styles.threadAvatar]}
                 />
-                <Text style={styles.username} numberOfLines={1}>{username}</Text>
+                <Text style={styles.username} numberOfLines={1}>{authorName}</Text>
                 {date ? <Text style={styles.date}> · {date}</Text> : null}
             </View>
-            {text ? (
-                <Text style={styles.text} numberOfLines={compact ? 4 : undefined}>
-                    {text}
-                </Text>
-            ) : null}
-            {media ? (
-                getBlockType(media) === 'image' ? (
-                    <Image source={{ uri: media.content }} style={styles.media} resizeMode="cover" />
-                ) : (
-                    <View style={[styles.media, styles.video]}>
-                        {getBlockThumbnailUrl(media) ? (
-                            <Image source={{ uri: getBlockThumbnailUrl(media) }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-                        ) : null}
-                        <Icon name="play-circle-filled" size={40} color="#FFFFFF" />
-                        <Text style={styles.videoText}>Video</Text>
-                    </View>
-                )
-            ) : null}
-            {!text && !media ? <Text style={styles.unavailableText}>This post has no content.</Text> : null}
+            <View style={threadParent ? styles.threadContent : undefined}>
+                {text ? (
+                    <Text style={styles.text} numberOfLines={compact ? 4 : undefined}>
+                        {text}
+                    </Text>
+                ) : null}
+                {media ? (
+                    getBlockType(media) === 'image' ? (
+                        <Image source={{ uri: media.content }} style={styles.media} resizeMode="cover" />
+                    ) : (
+                        <View style={[styles.media, styles.video]}>
+                            {getBlockThumbnailUrl(media) ? (
+                                <Image source={{ uri: getBlockThumbnailUrl(media) }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+                            ) : null}
+                            <Icon name="play-circle-filled" size={40} color="#FFFFFF" />
+                            <Text style={styles.videoText}>Video</Text>
+                        </View>
+                    )
+                ) : null}
+                {!text && !media ? <Text style={styles.unavailableText}>This post has no content.</Text> : null}
+                {footer}
+            </View>
         </>
     );
 
     if (!onPress) {
-        return <View style={embedded ? styles.container : styles.fullContainer}>{content}</View>;
+        return <View style={threadParent ? styles.threadContainer : embedded ? styles.container : styles.fullContainer}>{content}</View>;
     }
 
     return (
@@ -77,7 +82,7 @@ const EmbeddedPost = ({ post, onPress, compact = true, embedded = true, accessib
                 onPress(post);
             }}
             style={({ pressed }) => [
-                embedded ? styles.container : styles.fullContainer,
+                threadParent ? styles.threadContainer : embedded ? styles.container : styles.fullContainer,
                 pressed && styles.pressed,
             ]}
             accessibilityRole="button"
@@ -96,6 +101,26 @@ const createStyles = colors => StyleSheet.create({
         padding: 12,
         marginTop: 8,
         overflow: 'hidden',
+    },
+    threadContainer: {
+        padding: 12,
+    },
+    threadLine: {
+        position: 'absolute',
+        left: 33,
+        top: 34,
+        bottom: 0,
+        width: 2,
+        backgroundColor: colors.divider,
+    },
+    threadAvatar: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        marginRight: 12,
+    },
+    threadContent: {
+        marginLeft: 56,
     },
     fullContainer: {
         marginTop: 8,

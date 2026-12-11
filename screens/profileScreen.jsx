@@ -167,6 +167,7 @@ export const ProfileScreen = ({ route }) => {
                 key={`${isSelf ? 'self' : 'user'}:${profileUserId ?? userId ?? ''}`}
                 isSelf={Boolean(isSelf)}
                 userId={profileUserId ?? userId}
+                profileAvatar={shownProfilePic}
             />
             </> : null}
             <EditProfileModal
