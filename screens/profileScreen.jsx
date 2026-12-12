@@ -68,6 +68,7 @@ export const ProfileScreen = ({ route }) => {
     const shownProfilePic = resolveMediaUrl(publicProfile?.profile_pic ?? publicProfile?.avatar_url);
     const shownBanner = resolveMediaUrl(publicProfile?.banner_url);
     const shownBio = publicProfile?.bio;
+    const showUnfollow = !followUnverified && publicProfile?.is_following === true;
     const joinedDate = publicProfile?.created_at
         ? new Date(publicProfile.created_at).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })
         : null;
@@ -120,6 +121,16 @@ export const ProfileScreen = ({ route }) => {
             <View style={styles.profileSummary}>
                 <View style={styles.cover}>
                     {shownBanner ? <Image source={{ uri: shownBanner }} style={styles.coverImage} resizeMode="cover" /> : null}
+                    {!isSelf ? (
+                        <View style={styles.coverOptions}>
+                            <ProfileOptionsMenu
+                                userId={profileUserId ?? userId}
+                                username={shownUsername}
+                                isBlocked={publicProfile.is_blocked}
+                                isMuted={publicProfile.is_muted}
+                            />
+                        </View>
+                    ) : null}
                 </View>
                 <View style={styles.identityRow}>
                     <Image
@@ -158,20 +169,14 @@ export const ProfileScreen = ({ route }) => {
                                 accessibilityRole="button"
                                 accessibilityLabel={followUnverified || typeof publicProfile.is_following !== 'boolean' ? 'Refresh follow status' : publicProfile.is_following ? 'Unfollow' : 'Follow'}
                                 accessibilityState={{ disabled: followBusy || !(profileUserId ?? userId), busy: followBusy }}
-                                style={({ pressed }) => [styles.followButton, pressed && styles.editButtonPressed, followBusy && styles.followBusy]}
+                                style={({ pressed }) => [styles.followButton, showUnfollow && styles.unfollowButton, pressed && styles.editButtonPressed, followBusy && styles.followBusy]}
                             >
-                                {followBusy ? <ActivityIndicator size="small" color={colors.text} /> : (
-                                    <Text style={styles.editButtonText}>
+                                {followBusy ? <ActivityIndicator size="small" color={showUnfollow ? colors.danger : colors.text} /> : (
+                                    <Text style={[styles.editButtonText, showUnfollow && styles.unfollowText]}>
                                         {followUnverified || typeof publicProfile.is_following !== 'boolean' ? 'Refresh' : publicProfile.is_following ? 'Unfollow' : 'Follow'}
                                     </Text>
                                 )}
                             </Pressable>
-                            <ProfileOptionsMenu
-                                userId={profileUserId ?? userId}
-                                username={shownUsername}
-                                isBlocked={publicProfile.is_blocked}
-                                isMuted={publicProfile.is_muted}
-                            />
                         </View>
                     )}
                 </View>
@@ -233,6 +238,11 @@ const createStyles = (colors) => StyleSheet.create({
         width: '100%',
         height: '100%',
     },
+    coverOptions: {
+        position: 'absolute',
+        top: 10,
+        right: 16,
+    },
     identityRow: {
         minHeight: 58,
         flexDirection: 'row',
@@ -286,6 +296,12 @@ const createStyles = (colors) => StyleSheet.create({
         borderWidth: 1,
         borderColor: colors.divider,
         backgroundColor: colors.surface,
+    },
+    unfollowButton: {
+        borderColor: colors.danger,
+    },
+    unfollowText: {
+        color: colors.danger,
     },
     messageButton: {
         width: 36,

@@ -3,6 +3,7 @@ import ReactTestRenderer, { act } from 'react-test-renderer';
 import { Alert, Image, Pressable, StyleSheet } from 'react-native';
 import { ProfileScreen } from '../screens/profileScreen';
 import { getPublicProfile, toggleFollowUser } from '../services/api/user/currentUser';
+import { lightColors } from '../theme/colors';
 
 const mockUpdateProfile = jest.fn();
 const mockNavigate = jest.fn();
@@ -33,6 +34,8 @@ const profile = (isFollowing: boolean, followers = 3) => ({
 });
 const findButton = (renderer: ReactTestRenderer.ReactTestRenderer, label: string) =>
     renderer.root.findAllByType(Pressable).find(node => node.props.accessibilityLabel === label);
+const buttonStyle = (button: ReactTestRenderer.ReactTestInstance) =>
+    StyleSheet.flatten(typeof button.props.style === 'function' ? button.props.style({ pressed: false }) : button.props.style);
 
 beforeEach(() => {
     jest.clearAllMocks();
@@ -61,6 +64,19 @@ it('displays the banner at the same size and crop as the edit preview', async ()
     await act(() => { profileRenderer!.unmount(); editorRenderer!.unmount(); });
 });
 
+it('positions profile options over the top right of the banner', async () => {
+    const data = { ...profile(false), banner_url: 'https://example.test/banner.jpg' };
+    jest.mocked(getPublicProfile).mockResolvedValueOnce(data);
+    let renderer: ReactTestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = ReactTestRenderer.create(<ProfileScreen route={{ params: { userId: 'other' } }} />); });
+    const image = renderer!.root.findAllByType(Image).find(item => item.props.source?.uri === data.banner_url)!;
+    const menu = renderer!.root.findByType('ProfileOptionsMenu' as any);
+    expect(image.parent!.findAllByType('ProfileOptionsMenu' as any)).toHaveLength(1);
+    expect(StyleSheet.flatten(menu.parent!.props.style)).toMatchObject({ position: 'absolute', top: 10, right: 16 });
+    expect(menu.props.userId).toBe('other');
+    await act(() => renderer!.unmount());
+});
+
 it('toggles once, then shows the server-confirmed following state and count', async () => {
     let finish!: () => void;
     jest.mocked(getPublicProfile).mockResolvedValueOnce(profile(false)).mockResolvedValueOnce(profile(true, 4)).mockResolvedValueOnce(profile(false, 3));
@@ -71,12 +87,17 @@ it('toggles once, then shows the server-confirmed following state and count', as
     await act(async () => { renderer = ReactTestRenderer.create(<ProfileScreen route={{ params: { userId: 'other' } }} />); });
     const pager = renderer!.root.findByType('ProfilePostsPager' as any);
     const follow = findButton(renderer!, 'Follow')!;
+    expect(buttonStyle(follow).borderColor).toBe(lightColors.divider);
+    expect(StyleSheet.flatten(follow.findByProps({ children: 'Follow' }).props.style).color).toBe(lightColors.text);
     await act(() => { follow.props.onPress(); follow.props.onPress(); });
     expect(toggleFollowUser).toHaveBeenCalledTimes(1);
     expect(toggleFollowUser).toHaveBeenCalledWith('other');
     expect(findButton(renderer!, 'Follow')!.props.disabled).toBe(true);
     await act(async () => { finish(); });
     expect(findButton(renderer!, 'Unfollow')).toBeDefined();
+    const unfollow = findButton(renderer!, 'Unfollow')!;
+    expect(buttonStyle(unfollow).borderColor).toBe(lightColors.danger);
+    expect(StyleSheet.flatten(unfollow.findByProps({ children: 'Unfollow' }).props.style).color).toBe(lightColors.danger);
     expect(renderer!.root.findByType('ProfilePostsPager' as any)).toBe(pager);
     expect(renderer!.root.findAllByProps({ children: 4 }).length).toBeGreaterThan(0);
     await act(async () => { await findButton(renderer!, 'Unfollow')!.props.onPress(); });
@@ -104,6 +125,9 @@ it('refreshes after a toggle failure without sending a second toggle', async () 
     await act(async () => { renderer = ReactTestRenderer.create(<ProfileScreen route={{ params: { userId: 'other' } }} />); });
     await act(async () => { await findButton(renderer!, 'Unfollow')!.props.onPress(); });
     expect(Alert.alert).toHaveBeenCalledWith('Could not confirm follow status', expect.any(String));
+    const refresh = findButton(renderer!, 'Refresh follow status')!;
+    expect(buttonStyle(refresh).borderColor).toBe(lightColors.divider);
+    expect(StyleSheet.flatten(refresh.findByProps({ children: 'Refresh' }).props.style).color).toBe(lightColors.text);
     await act(async () => { await findButton(renderer!, 'Refresh follow status')!.props.onPress(); });
     expect(toggleFollowUser).toHaveBeenCalledTimes(1);
     expect(findButton(renderer!, 'Follow')).toBeDefined();
@@ -130,6 +154,7 @@ it('does not show follow controls on your own profile', async () => {
     expect(findButton(renderer!, 'Follow')).toBeUndefined();
     expect(findButton(renderer!, 'Unfollow')).toBeUndefined();
     expect(findButton(renderer!, 'Message user')).toBeUndefined();
+    expect(renderer!.root.findAllByType('ProfileOptionsMenu' as any)).toHaveLength(0);
     await act(() => { renderer!.unmount(); });
 });
 

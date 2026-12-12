@@ -50,8 +50,6 @@ const createStyles = colors => StyleSheet.create({
     trigger: {
         width: 36,
         height: 36,
-        marginLeft: 'auto',
-        marginTop: 12,
         borderRadius: 18,
         alignItems: 'center',
         justifyContent: 'center',
