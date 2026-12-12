@@ -1,11 +1,14 @@
 import React from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
-import { FlatList, Image } from 'react-native';
+import { FlatList, Image, Pressable, StyleSheet } from 'react-native';
 import { CommentFocusScreen } from '../screens/CommentFocusScreen';
 import { getCommentReplies } from '../services/api/feed/post/post';
 
 const mockPush = jest.fn();
-jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ goBack: jest.fn(), push: mockPush }) }));
+const mockGoBack = jest.fn();
+let mockTopInset = 0;
+jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ goBack: mockGoBack, push: mockPush }) }));
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: mockTopInset }) }));
 jest.mock('../services/api/base', () => ({ privateApi: {} }));
 jest.mock('../config/env', () => ({ API_BASE_URL: 'http://api.test' }));
 jest.mock('react-native-gesture-handler', () => ({
@@ -15,6 +18,29 @@ jest.mock('react-native-gesture-handler', () => ({
 jest.mock('react-native-vector-icons/MaterialIcons', () => 'Icon');
 jest.mock('../components/posts/ActionBar/ActionBar', () => 'ActionBar');
 jest.mock('../services/api/feed/post/post', () => ({ getCommentReplies: jest.fn() }));
+
+beforeEach(() => {
+    mockTopInset = 0;
+    mockGoBack.mockClear();
+});
+
+it('keeps the header below the status bar and preserves back navigation', async () => {
+    jest.mocked(getCommentReplies).mockResolvedValue({ comments: [] });
+    const comment = { id: 'reply', user: { username: 'alice' }, blocks: [], created_at: '2026-12-10T12:05:00Z' };
+    const route = { params: { comment, ancestors: [] } };
+    mockTopInset = 54;
+    let renderer;
+    await act(async () => { renderer = ReactTestRenderer.create(<CommentFocusScreen route={route} />); });
+    expect(StyleSheet.flatten(renderer.root.findByProps({ testID: 'comment-screen' }).props.style).paddingTop).toBe(54);
+    expect(renderer.root.findAllByProps({ children: 'Comment thread' }).length).toBeGreaterThan(0);
+    const back = renderer.root.findAllByType(Pressable).find(node => node.props.accessibilityLabel === 'Go back');
+    await act(() => { back.props.onPress(); });
+    expect(mockGoBack).toHaveBeenCalledTimes(1);
+    mockTopInset = 0;
+    await act(() => { renderer.update(<CommentFocusScreen route={route} />); });
+    expect(StyleSheet.flatten(renderer.root.findByProps({ testID: 'comment-screen' }).props.style).paddingTop).toBe(0);
+    await act(() => { renderer.unmount(); });
+});
 
 it('opens a reply and its parent without inventing a missing root post', async () => {
     jest.mocked(getCommentReplies).mockResolvedValue({ comments: [] });

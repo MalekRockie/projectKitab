@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import Icon from "react-native-vector-icons/MaterialIcons";
 import { useNavigation } from "@react-navigation/native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FlatList, RefreshControl } from "react-native-gesture-handler";
 import { getCommentReplies } from "../services/api/feed/post/post";
 import ActionBar from "../components/posts/ActionBar/ActionBar";
@@ -441,6 +442,7 @@ const ReplyItem = ({ reply, onPress, onOpenProfile }) => {
 export const CommentFocusScreen = ({ route }) => {
     const { comment, post, ancestors: passedAncestors, ancestorChainIncompleteReason } = route.params;
     const navigation = useNavigation();
+    const insets = useSafeAreaInsets();
     const handleOpenProfile = (userId) => openUserProfile(navigation, userId);
 
     const [replies, setReplies] = useState([]);
@@ -602,12 +604,14 @@ export const CommentFocusScreen = ({ route }) => {
     };
 
     return (
-        <View style={styles.screenContainer}>
+        <View testID="comment-screen" style={[styles.screenContainer, { paddingTop: insets.top }]}>
             <View style={styles.header}>
                 <Pressable
                     android_disableSound={true}
                     style={({ pressed }) => [styles.backButton, { opacity: pressed ? 0.5 : 1.0 }]}
                     onPress={() => navigation.goBack()}
+                    accessibilityRole="button"
+                    accessibilityLabel="Go back"
                 >
                     <Icon name="arrow-back" size={24} color="black" />
                 </Pressable>
