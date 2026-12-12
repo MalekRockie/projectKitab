@@ -5,6 +5,7 @@ import { PostScreen } from "../screens/PostScreen";
 import SettingsScreen from "../screens/SettingsScreen"
 import AccountSettingsScreen from "../screens/AccountSettingsScreen";
 import ThemeSettingsScreen from "../screens/ThemeSettingsScreen";
+import BlockedMutedScreen from "../screens/BlockedMutedScreen";
 import BookmarksScreen from "../screens/BookmarksScreen";
 import BookmarkFolderScreen from "../screens/BookmarkFolderScreen";
 import { View, Dimensions, Keyboard, Platform } from "react-native";
@@ -136,6 +137,7 @@ function MainAppNavigator() {
                 <Stack.Screen name="Settings" component={SettingsScreen} />
                 <Stack.Screen name="AccountSettings" component={AccountSettingsScreen} />
                 <Stack.Screen name="Theme" component={ThemeSettingsScreen} />
+                <Stack.Screen name="BlockedMuted" component={BlockedMutedScreen} />
                 <Stack.Screen name="Bookmarks" component={BookmarksScreen} />
                 <Stack.Screen name="BookmarkFolder" component={BookmarkFolderScreen} />
             </Stack.Navigator>

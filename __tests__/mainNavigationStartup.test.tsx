@@ -56,7 +56,7 @@ jest.mock('../screens/HomeScreen', () => ({
         const [count, setCount] = ReactModule.useState(0);
         return ReactModule.createElement(View, null,
             ReactModule.createElement(Pressable, { accessibilityLabel: 'Open profile', onPress: () => navigation.navigate('Profile') }),
-            ...['PostScreen', 'CommentScreen', 'CommentComposerScreen', 'Settings', 'AccountSettings', 'Theme', 'Bookmarks', 'BookmarkFolder'].map(screen =>
+            ...['PostScreen', 'CommentScreen', 'CommentComposerScreen', 'Settings', 'AccountSettings', 'Theme', 'BlockedMuted', 'Bookmarks', 'BookmarkFolder'].map(screen =>
                 ReactModule.createElement(Pressable, { key: screen, accessibilityLabel: `Open ${screen}`, onPress: () => navigation.navigate(screen) }),
             ),
             ReactModule.createElement(Pressable, { accessibilityLabel: 'Hide bottom bar', onPress: () => onNavigationBarVisibilityChange(false) }),
@@ -86,6 +86,12 @@ jest.mock('../screens/PostScreen', () => ({ PostScreen: () => null }));
 jest.mock('../screens/SettingsScreen', () => () => null);
 jest.mock('../screens/AccountSettingsScreen', () => () => null);
 jest.mock('../screens/ThemeSettingsScreen', () => () => null);
+jest.mock('../screens/BlockedMutedScreen', () => ({ navigation }: { navigation: { navigate: (name: string, params: object) => void } }) =>
+    require('react').createElement(require('react-native').Pressable, {
+        accessibilityLabel: 'Open listed profile',
+        onPress: () => navigation.navigate('Profile', { userId: 'listed-user' }),
+    }),
+);
 jest.mock('../screens/BookmarksScreen', () => () => null);
 jest.mock('../screens/BookmarkFolderScreen', () => () => null);
 jest.mock('../screens/CreatePostScreen', () => ({ CreatePostScreen: () => null }));
@@ -170,6 +176,25 @@ it('opens Messages after visiting and returning from a profile', async () => {
     await act(() => { renderer!.unmount(); });
 });
 
+it('returns from a listed profile to the blocked and muted screen', async () => {
+    const RootStack = createStackNavigator();
+    const navigationRef = createNavigationContainerRef();
+    let renderer: ReactTestRenderer.ReactTestRenderer;
+    await act(() => {
+        renderer = ReactTestRenderer.create(
+            <NavigationContainer ref={navigationRef}>
+                <RootStack.Navigator><RootStack.Screen name="MainApp" component={MainAppNavigator} /></RootStack.Navigator>
+            </NavigationContainer>,
+        );
+    });
+    await act(() => { renderer!.root.findByProps({ accessibilityLabel: 'Open BlockedMuted' }).props.onPress(); });
+    await act(() => { renderer!.root.findByProps({ accessibilityLabel: 'Open listed profile' }).props.onPress(); });
+    expect(navigationRef.getCurrentRoute()).toEqual(expect.objectContaining({ name: 'Profile', params: { userId: 'listed-user' } }));
+    await act(() => { renderer!.root.findByProps({ accessibilityLabel: 'Back from profile' }).props.onPress(); });
+    expect(navigationRef.getCurrentRoute()?.name).toBe('BlockedMuted');
+    await act(() => { renderer!.unmount(); });
+});
+
 it.each(['Home', 'Messages'])('opens a profile chat directly and returns to the profile from %s', async origin => {
     const RootStack = createStackNavigator();
     const navigationRef = createNavigationContainerRef();
@@ -199,7 +224,7 @@ it.each(['Home', 'Messages'])('opens a profile chat directly and returns to the 
 
 it.each([
     ['Profile', 'Open profile'],
-    ...['PostScreen', 'CommentScreen', 'CommentComposerScreen', 'Settings', 'AccountSettings', 'Theme', 'Bookmarks', 'BookmarkFolder'].map(screen => [screen, `Open ${screen}`]),
+    ...['PostScreen', 'CommentScreen', 'CommentComposerScreen', 'Settings', 'AccountSettings', 'Theme', 'BlockedMuted', 'Bookmarks', 'BookmarkFolder'].map(screen => [screen, `Open ${screen}`]),
 ])('keeps the bottom bar on the previous screen when opening %s', async (screen, label) => {
     const RootStack = createStackNavigator();
     const navigationRef = createNavigationContainerRef();

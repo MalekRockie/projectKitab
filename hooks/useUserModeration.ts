@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { blockUser, muteUser, unblockUser, unmuteUser } from '../services/api/user/moderation';
+import type { ModerationList } from '../services/api/user/moderation';
 
 type Flags = { blocked?: boolean; muted?: boolean };
 
@@ -18,6 +19,25 @@ const useModerationStore = create<{ flags: Record<string, Flags>; set: (id: stri
     ),
 );
 
+async function updateModeration(id: string, flags: Flags, request: () => Promise<unknown>) {
+    const response = await request();
+    if (!response) { throw new Error('Moderation request returned no response'); }
+    useModerationStore.getState().set(id, flags);
+}
+
+export async function removeUserRestriction(id: string, list: ModerationList) {
+    await updateModeration(id, { [list]: false }, () => list === 'blocked' ? unblockUser(id) : unmuteUser(id));
+}
+
+export function recordUserRestrictions(ids: string[], list: ModerationList) {
+    if (!ids.length) { return; }
+    useModerationStore.setState(state => {
+        const flags = { ...state.flags };
+        ids.forEach(id => { flags[id] = { ...flags[id], [list]: true }; });
+        return { flags };
+    });
+}
+
 export function useSharedRestriction(post: any, originalPost: any): 'blocked' | 'muted' | null {
     const authorId = originalPost?.user_id ?? originalPost?.userId ?? originalPost?.user?.id ?? originalPost?.author?.id;
     const flags = useModerationStore(state => (authorId ? state.flags[String(authorId)] : undefined));
@@ -29,22 +49,19 @@ export function useSharedRestriction(post: any, originalPost: any): 'blocked' | 
 export function useUserModeration(userId?: string | null, initial?: Flags, username?: string) {
     const id = userId ? String(userId) : '';
     const stored = useModerationStore(state => (id ? state.flags[id] : undefined));
-    const setFlags = useModerationStore(state => state.set);
     const blocked = stored?.blocked ?? initial?.blocked ?? false;
     const muted = stored?.muted ?? initial?.muted ?? false;
     const name = username ? `@${username}` : 'this user';
 
     const run = useCallback(async (flags: Flags, request: () => Promise<unknown>) => {
         try {
-            const response = await request();
-            if (!response) throw new Error('Moderation request returned no response');
-            setFlags(id, flags);
+            await updateModeration(id, flags, request);
             return true;
         } catch {
             Alert.alert('Something went wrong', 'Please try again.');
             return false;
         }
-    }, [id, setFlags]);
+    }, [id]);
 
     const toggleMute = useCallback(() => {
         if (!id) return Promise.resolve(false);

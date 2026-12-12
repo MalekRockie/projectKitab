@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
     ScrollView,
     View,
@@ -11,6 +11,9 @@ import ProfileHeader from '../components/settings/ProfileHeader';
 import SectionHeader from '../components/settings/SectionHeader';
 import SettingRow from '../components/settings/SettingRow';
 import { useUserSettingsStore } from '../services/storage/store/useSettingsStore';
+import { useCUserStore } from '../services/storage/store/cUserStore';
+import { getAccount } from '../services/api/user/currentUser';
+import { resolveMediaUrl } from '../services/api/media';
 import { useTheme } from '../theme/useTheme';
 import { ThemeColors, darkColors } from '../theme/colors';
 import ScreenHeader from '../components/common/ScreenHeader';
@@ -20,6 +23,37 @@ const SettingsScreen: React.FC = () => {
     const navigation = useNavigation();
     const language = useUserSettingsStore((state) => state.language);
     const themePreference = useUserSettingsStore((state) => state.theme);
+    const userId = useCUserStore(state => state.userId);
+    const username = useCUserStore(state => state.username);
+    const profilePic = useCUserStore(state => state.profilePic);
+    const updateProfile = useCUserStore(state => state.updateProfile);
+    const currentProfile = useRef({ userId, username, profilePic });
+    currentProfile.current = { userId, username, profilePic };
+    const [profileLoadFailed, setProfileLoadFailed] = useState(false);
+
+    useEffect(() => {
+        let active = true;
+        const initial = currentProfile.current;
+        getAccount().then(account => {
+            if (!active) { return; }
+            if (!account || typeof account.id !== 'string' || !account.id || typeof account.username !== 'string' || !account.username.trim()) {
+                setProfileLoadFailed(true);
+                return;
+            }
+            const current = currentProfile.current;
+            if (current.userId !== initial.userId || (current.userId && current.userId !== account.id)) { return; }
+            updateProfile({
+                ...(current.username === initial.username ? { username: account.username } : {}),
+                ...(current.profilePic === initial.profilePic ? { profilePic: resolveMediaUrl(account.avatar_url) } : {}),
+            });
+        }).catch(error => {
+            if (active) {
+                console.warn('Could not load settings profile', error);
+                setProfileLoadFailed(true);
+            }
+        });
+        return () => { active = false; };
+    }, [updateProfile]);
 
     const colors = useTheme();
     const styles = useMemo(() => createStyles(colors), [colors]);
@@ -55,8 +89,9 @@ return (
         >
         {/* Profile Card */}
         <ProfileHeader
-            handle="@your_handle"
-            onPress={() => navigation.navigate('EditProfile' as never)}
+            handle={username ? `@${username}` : profileLoadFailed ? 'Profile unavailable' : 'Your profile'}
+            avatarUrl={profilePic}
+            onPress={() => navigation.navigate('AccountSettings' as never)}
         />
 
         {/* ─── Account ─── */}

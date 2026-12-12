@@ -1,28 +1,35 @@
-import React, { useMemo } from 'react';
-import { TouchableOpacity, View, Text, StyleSheet } from 'react-native';
-import Icon from 'react-native-vector-icons/Ionicons';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Image, TouchableOpacity, View, Text, StyleSheet } from 'react-native';
+import { avatarImageSource } from '../common/UserAvatar';
 import { useTheme } from '../../theme/useTheme';
 import { ThemeColors } from '../../theme/colors';
 
 interface Props {
   handle: string;
+  avatarUrl?: string | null;
   onPress?: () => void;
 }
 
-const ProfileHeader: React.FC<Props> = ({ handle, onPress }) =>{
+const ProfileHeader: React.FC<Props> = ({ handle, avatarUrl, onPress }) => {
     const colors = useTheme();
     const styles = useMemo(() => createStyles(colors), [colors]);
+    const [avatarFailed, setAvatarFailed] = useState(false);
+    useEffect(() => { setAvatarFailed(false); }, [avatarUrl]);
     return (
-        <TouchableOpacity style={styles.container} onPress={onPress} activeOpacity={0.7}>
-            <View style={styles.avatar}>
-                <Icon name="person" size={24} color="#8E8E93" />
-            </View>
+        <TouchableOpacity style={styles.container} onPress={onPress} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel="Edit profile">
+            <Image
+                style={styles.avatar}
+                source={avatarImageSource(avatarFailed ? null : avatarUrl, require('../../icons/avatarB.png'))}
+                onError={() => setAvatarFailed(true)}
+                accessibilityLabel="Profile photo"
+            />
             <View>
                 <Text style={styles.handle}>{handle}</Text>
                 <Text style={styles.hint}>Tap to edit profile</Text>
             </View>
         </TouchableOpacity>
-)};
+    );
+};
 
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
     container: {

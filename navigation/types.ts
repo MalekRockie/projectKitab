@@ -13,6 +13,7 @@ export type RootStackParamList = {
     CommentScreen: undefined;
     CommentComposerScreen: undefined;
     Theme: undefined;
+    BlockedMuted: undefined;
     CreatePost: undefined;
     SearchResults: { query: string };
     Bookmarks: undefined;
