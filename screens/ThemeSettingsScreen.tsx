@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import Icon from 'react-native-vector-icons/Ionicons';
+import Icon from 'react-native-vector-icons/MaterialIcons';
 import ScreenHeader from '../components/common/ScreenHeader';
 import { useUserSettingsStore } from '../services/storage/store/useSettingsStore';
 import type { ThemePreference } from '../services/storage/store/useSettingsStore';
@@ -9,9 +9,9 @@ import { useTheme } from '../theme/useTheme';
 import { ThemeColors } from '../theme/colors';
 
 const THEME_OPTIONS = [
-    { value: 'system', label: 'System', description: 'Follow your device appearance', icon: 'phone-portrait-outline' },
-    { value: 'light', label: 'Light', description: 'Always use the light appearance', icon: 'sunny-outline' },
-    { value: 'dark', label: 'Dark', description: 'Always use the dark appearance', icon: 'moon-outline' },
+    { value: 'system', label: 'System', description: 'Follow your device appearance', icon: 'phone-iphone' },
+    { value: 'light', label: 'Light', description: 'Always use the light appearance', icon: 'light-mode' },
+    { value: 'dark', label: 'Dark', description: 'Always use the dark appearance', icon: 'dark-mode' },
 ] as const;
 
 const ThemeSettingsScreen: React.FC = () => {
@@ -58,7 +58,7 @@ const ThemeSettingsScreen: React.FC = () => {
                                         <Text style={styles.description}>{option.description}</Text>
                                     </View>
                                     <Icon
-                                        name={isSelected ? 'radio-button-on' : 'radio-button-off'}
+                                        name={isSelected ? 'radio-button-checked' : 'radio-button-unchecked'}
                                         size={22}
                                         color={isSelected ? colors.text : colors.chevron}
                                     />
