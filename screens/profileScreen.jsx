@@ -226,7 +226,7 @@ const createStyles = (colors) => StyleSheet.create({
         marginTop: 32,
     },
     cover: {
-        height: 80,
+        height: 130,
         backgroundColor: colors.iconBg,
     },
     coverImage: {

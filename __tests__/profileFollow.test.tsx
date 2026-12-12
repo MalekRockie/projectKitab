@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
-import { Alert, Pressable } from 'react-native';
+import { Alert, Image, Pressable, StyleSheet } from 'react-native';
 import { ProfileScreen } from '../screens/profileScreen';
 import { getPublicProfile, toggleFollowUser } from '../services/api/user/currentUser';
 
@@ -8,6 +8,10 @@ const mockUpdateProfile = jest.fn();
 const mockNavigate = jest.fn();
 jest.mock('@react-navigation/native', () => ({
     useNavigation: () => ({ navigate: mockNavigate }),
+}));
+jest.mock('react-native-safe-area-context', () => ({
+    SafeAreaProvider: ({ children }: { children: React.ReactNode }) => children,
+    SafeAreaView: ({ children }: { children: React.ReactNode }) => children,
 }));
 jest.mock('../services/storage/store/cUserStore', () => ({
     useCUserStore: (selector: (state: object) => unknown) => selector({ userId: 'me', updateProfile: mockUpdateProfile }),
@@ -36,6 +40,26 @@ beforeEach(() => {
     jest.spyOn(console, 'warn').mockImplementation(() => {});
 });
 afterEach(() => jest.restoreAllMocks());
+
+it('displays the banner at the same size and crop as the edit preview', async () => {
+    const EditProfileModal = jest.requireActual('../components/profile/EditProfileModal').default;
+    const data = { ...profile(false), banner_url: 'https://example.test/banner.jpg' };
+    jest.mocked(getPublicProfile).mockResolvedValueOnce(data);
+    let profileRenderer: ReactTestRenderer.ReactTestRenderer;
+    let editorRenderer: ReactTestRenderer.ReactTestRenderer;
+    await act(async () => {
+        profileRenderer = ReactTestRenderer.create(<ProfileScreen route={{ params: { userId: 'other' } }} />);
+        editorRenderer = ReactTestRenderer.create(<EditProfileModal visible profile={data} onClose={jest.fn()} onSaved={jest.fn()} />);
+    });
+    const profileImage = profileRenderer!.root.findAllByType(Image).find(image => image.props.source?.uri === data.banner_url)!;
+    const preview = editorRenderer!.root.findByProps({ accessibilityLabel: 'Change banner' });
+    const previewImage = preview.findByType(Image);
+    expect(StyleSheet.flatten(profileImage.parent!.props.style).height).toBe(StyleSheet.flatten(preview.props.style).height);
+    expect(StyleSheet.flatten(profileImage.props.style)).toMatchObject({ width: '100%', height: '100%' });
+    expect(StyleSheet.flatten(previewImage.props.style)).toMatchObject({ width: '100%', height: '100%' });
+    expect(profileImage.props.resizeMode).toBe(previewImage.props.resizeMode);
+    await act(() => { profileRenderer!.unmount(); editorRenderer!.unmount(); });
+});
 
 it('toggles once, then shows the server-confirmed following state and count', async () => {
     let finish!: () => void;
