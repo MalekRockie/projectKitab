@@ -44,3 +44,19 @@ export async function getConversationMessages(conversationId: string) {
     );
     return response.data as { messages: ConversationMessage[]; next_cursor: string | null };
 }
+
+export async function getDirectMessages(userId: string) {
+    const response = await privateApi.get(
+        `/api/p/v1/conversations/direct/${encodeURIComponent(userId)}/messages`,
+    );
+    return response.data as { conversation_id: string; messages: ConversationMessage[]; next_cursor: string | null };
+}
+
+export async function sendFirstDirectMessage(userId: string, content: string, clientMsgId: string) {
+    const response = await privateApi.post(
+        `/api/p/v1/conversations/direct/${encodeURIComponent(userId)}/messages`,
+        { content, client_msg_id: clientMsgId },
+        { timeout: 15000 },
+    );
+    return response.data as { conversation_id: string; message: ConversationMessage };
+}

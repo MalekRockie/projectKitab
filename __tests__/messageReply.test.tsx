@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactTestRenderer, {act} from 'react-test-renderer';
-import {Platform, Pressable} from 'react-native';
+import {Platform, Pressable, StyleSheet} from 'react-native';
 import ChatView from '../components/messages/ChatView';
 import {Message} from '../services/messages/messageMapping';
 
@@ -164,7 +164,7 @@ describe('message reply interaction', () => {
           wide={false}
           listRef={null}
           listKey="chat"
-          messages={[{...message, id: 'pending-1'}]}
+          messages={[{...message, id: 'pending-1', deliveryStatus: 'sending'}]}
           title="Chat"
           subtitle=""
           emptyTitle=""
@@ -179,12 +179,30 @@ describe('message reply interaction', () => {
         />,
       );
     });
+
     expect(
       renderer!.root.findAllByProps({
         accessibilityLabel: 'Sam: Hello. Message actions',
       }),
     ).toHaveLength(0);
     expect(renderer!.root.findByType('GestureDetector' as any).props.gesture.enabledValue).toBe(false);
+  });
+
+  it('dims sending messages and shows only a red failure label when sending fails', async () => {
+    let renderer: ReactTestRenderer.ReactTestRenderer;
+    const renderMessage = (deliveryStatus?: 'sending' | 'failed') => (
+      <ChatView wide={false} listRef={null} listKey="chat" messages={[{...message, id: 'local', deliveryStatus}]} title="Chat" subtitle="" emptyTitle="" emptyCopy="" onReply={jest.fn()} composer={{value: '', onChangeText: jest.fn(), onSend: jest.fn(), placeholder: 'Message'}} />
+    );
+    await act(() => { renderer = ReactTestRenderer.create(renderMessage('sending')); });
+    const text = renderer!.root.findByProps({children: 'Hello'});
+    expect(StyleSheet.flatten(text.parent!.props.style).opacity).toBe(0.7);
+    expect(renderer!.root.findAllByProps({children: 'Failed'})).toHaveLength(0);
+    await act(() => { renderer!.update(renderMessage('failed')); });
+    expect(StyleSheet.flatten(renderer!.root.findByProps({children: 'Failed'}).props.style).color).toBe('#FF3B30');
+    expect(renderer!.root.findAllByProps({accessibilityLabel: 'Sam: Hello. Message actions'})).toHaveLength(0);
+    await act(() => { renderer!.update(renderMessage()); });
+    expect(renderer!.root.findAllByProps({children: 'Failed'})).toHaveLength(0);
+    await act(() => renderer!.unmount());
   });
 
   it('highlights pressed messages and replies only after a sufficient left swipe', async () => {

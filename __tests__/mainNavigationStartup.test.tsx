@@ -35,6 +35,9 @@ jest.mock('@react-navigation/bottom-tabs', () => {
 });
 jest.mock('react-native-reanimated', () => ({ useSharedValue: (value: number) => require('react').useRef({ value }).current }));
 jest.mock('../services/sync/useSettingsSync', () => ({ useSettingsSync: () => {} }));
+jest.mock('../services/messages/MessagesConnection', () => ({
+    MessagesConnectionProvider: ({ children }: { children: React.ReactNode }) => children,
+}));
 jest.mock('../theme/useTheme', () => ({ useTheme: () => require('../theme/colors').darkColors }));
 jest.mock('../components/sidebar/Sidebar', () => ({
     Sidebar: ({ onNavigateTab }: { onNavigateTab: (screen: string) => void }) =>
@@ -61,12 +64,23 @@ jest.mock('../screens/HomeScreen', () => ({
         );
     },
 }));
-jest.mock('../screens/MessagesScreen', () => ({ navigation }: { navigation: { navigate: (name: string) => void } }) =>
-    require('react').createElement(require('react-native').Pressable, { accessibilityLabel: 'Open profile from Messages', onPress: () => navigation.navigate('Profile') }),
+jest.mock('../screens/MessagesScreen', () => ({ navigation, route, onBackToOrigin }: { navigation: { navigate: (name: string) => void }; route: { params?: { directTarget?: { requestId: string } } }; onBackToOrigin?: () => void }) =>
+    require('react').createElement(require('react-native').View, null,
+        onBackToOrigin
+            ? require('react').createElement(require('react-native').Pressable, { accessibilityLabel: 'Back from profile chat', onPress: onBackToOrigin })
+            : require('react').createElement(require('react-native').Pressable, { accessibilityLabel: 'Open profile from Messages', onPress: () => navigation.navigate('Profile') }),
+        onBackToOrigin ? require('react').createElement(require('react-native').Text, { testID: 'direct-target' }, route.params?.directTarget?.requestId ?? '') : null,
+    ),
 );
 jest.mock('../screens/profileScreen', () => ({
-    ProfileScreen: ({ navigation }: { navigation: { goBack: () => void } }) =>
-        require('react').createElement(require('react-native').Pressable, { accessibilityLabel: 'Back from profile', onPress: () => navigation.goBack() }),
+    ProfileScreen: ({ navigation }: { navigation: { goBack: () => void; navigate: (name: string, params: object) => void } }) =>
+        require('react').createElement(require('react-native').View, null,
+            require('react').createElement(require('react-native').Pressable, { accessibilityLabel: 'Back from profile', onPress: () => navigation.goBack() }),
+            require('react').createElement(require('react-native').Pressable, {
+                accessibilityLabel: 'Message profile',
+                onPress: () => navigation.navigate('ProfileDirectChat', { directTarget: { requestId: 'profile-request' } }),
+            }),
+        ),
 }));
 jest.mock('../screens/PostScreen', () => ({ PostScreen: () => null }));
 jest.mock('../screens/SettingsScreen', () => () => null);
@@ -153,6 +167,33 @@ it('opens Messages after visiting and returning from a profile', async () => {
     await act(() => { renderer!.root.findByProps({ accessibilityLabel: 'Back from profile' }).props.onPress(); });
     await act(() => { renderer!.root.findByProps({ accessibilityLabel: 'Messages tab' }).props.onPress(); });
     expect(renderer!.root.findAllByProps({ testID: 'tab-Messages' }).some(node => node.props.style?.display === 'flex')).toBe(true);
+    await act(() => { renderer!.unmount(); });
+});
+
+it.each(['Home', 'Messages'])('opens a profile chat directly and returns to the profile from %s', async origin => {
+    const RootStack = createStackNavigator();
+    const navigationRef = createNavigationContainerRef();
+    let renderer: ReactTestRenderer.ReactTestRenderer;
+    await act(() => {
+        renderer = ReactTestRenderer.create(
+            <NavigationContainer ref={navigationRef}>
+                <RootStack.Navigator><RootStack.Screen name="MainApp" component={MainAppNavigator} /></RootStack.Navigator>
+            </NavigationContainer>,
+        );
+    });
+    if (origin === 'Messages') {
+        await act(() => { renderer!.root.findByProps({ accessibilityLabel: 'Messages tab' }).props.onPress(); });
+    }
+    await act(() => { renderer!.root.findByProps({ accessibilityLabel: origin === 'Home' ? 'Open profile' : 'Open profile from Messages' }).props.onPress(); });
+    await act(() => { renderer!.root.findByProps({ accessibilityLabel: 'Message profile' }).props.onPress(); });
+    expect(navigationRef.getCurrentRoute()?.name).toBe('ProfileDirectChat');
+    const routes: ReadonlyArray<{ name: string }> = navigationRef.getRootState()?.routes[0]?.state?.routes ?? [];
+    expect(routes.map(route => route.name)).toEqual(['MainTabs', 'Profile', 'ProfileDirectChat']);
+    expect(renderer!.root.findByProps({ testID: 'direct-target' }).props.children).toBe('profile-request');
+    await act(() => { renderer!.root.findByProps({ accessibilityLabel: 'Back from profile chat' }).props.onPress(); });
+    expect(navigationRef.getCurrentRoute()?.name).toBe('Profile');
+    await act(() => { renderer!.root.findByProps({ accessibilityLabel: 'Back from profile' }).props.onPress(); });
+    expect(renderer!.root.findAllByProps({ testID: `tab-${origin}` }).some(node => node.props.style?.display === 'flex')).toBe(true);
     await act(() => { renderer!.unmount(); });
 });
 

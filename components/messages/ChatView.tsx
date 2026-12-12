@@ -26,6 +26,7 @@ type ChatViewProps = {
     subtitle: string;
     leading?: 'hash' | { initials: string };
     onBack?: () => void;
+    backLabel?: string;
     onOpenChannels?: () => void;
     onPressAvatar?: (message: Message) => void;
     onReply: (message: Message) => void;
@@ -45,7 +46,7 @@ type ChatViewProps = {
 };
 
 export default function ChatView({
-    wide, listRef, listKey, messages, title, subtitle, leading, onBack, onOpenChannels, onPressAvatar, onReply, reportContextId, onNavigationBarVisibilityChange,
+    wide, listRef, listKey, messages, title, subtitle, leading, onBack, backLabel = 'Back to direct messages', onOpenChannels, onPressAvatar, onReply, reportContextId, onNavigationBarVisibilityChange,
     loading = false, error = null, onRetry, emptyTitle, emptyCopy, composer,
     hasOlderMessages = false, loadingOlderMessages = false, olderMessagesError, onLoadOlderMessages,
 }: ChatViewProps) {
@@ -77,7 +78,7 @@ export default function ChatView({
     const groupedIds = useMemo(() => getGroupedMessageIds(messages), [messages]);
     const openActions = useCallback((message: Message) => setSelected({ listKey, message }), [listKey]);
     const renderMessage = useCallback(({ item }: { item: Message }) => (
-        <MessageItem message={item} grouped={groupedIds.has(item.id)} onPressAvatar={onPressAvatar} onReply={item.id.startsWith('pending-') ? undefined : openActions} onSwipeReply={item.id.startsWith('pending-') ? undefined : handleSwipeReply} replyTo={item.replyToMessageId ? messagesById.get(item.replyToMessageId) : undefined} />
+        <MessageItem message={item} grouped={groupedIds.has(item.id)} onPressAvatar={onPressAvatar} onReply={item.deliveryStatus ? undefined : openActions} onSwipeReply={item.deliveryStatus ? undefined : handleSwipeReply} replyTo={item.replyToMessageId ? messagesById.get(item.replyToMessageId) : undefined} />
     ), [groupedIds, handleSwipeReply, messagesById, onPressAvatar, openActions]);
     const handleEndReached = useCallback(() => {
         if (historyScrollArmed.current && hasOlderMessages && !loadingOlderMessages) {
@@ -117,7 +118,7 @@ export default function ChatView({
     return (
         <View style={styles.pane}>
             <View style={styles.header}>
-                {onBack ? <Pressable onPress={onBack} style={styles.headerIcon} accessibilityRole="button" accessibilityLabel="Back to direct messages"><Icon name="arrow-back" size={21} color={colors.text} /></Pressable> : null}
+                {onBack ? <Pressable onPress={onBack} style={styles.headerIcon} accessibilityRole="button" accessibilityLabel={backLabel}><Icon name="arrow-back" size={21} color={colors.text} /></Pressable> : null}
                 {leading === 'hash' ? <Text style={styles.headerHash}>#</Text> : leading ? <Avatar initials={leading.initials} tint={AVATAR_TINTS.contact} size={34} /> : null}
                 <View style={styles.headerCopy}>
                     <Text style={styles.title}>{title}</Text>

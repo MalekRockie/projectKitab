@@ -45,9 +45,13 @@ function MessageItem({ message, onPressAvatar, onReply, onSwipeReply, replyTo, g
             <GestureDetector gesture={swipe}>
                 <Animated.View style={[styles.row, grouped && styles.groupedRow, rowAnimation]}>
                     {pressed ? <View testID="message-highlight" pointerEvents="none" style={[StyleSheet.absoluteFill, styles.pressed]} /> : null}
-                    {grouped ? <View style={styles.avatarSpacer} /> : onPressAvatar ? (
-                        <Pressable onPress={() => onPressAvatar(message)} accessibilityRole="button" accessibilityLabel={`View ${message.author}'s profile`}>{avatar}</Pressable>
-                    ) : avatar}
+                    {grouped ? <View style={styles.avatarSpacer} /> : (
+                        <View style={message.deliveryStatus === 'sending' ? styles.sending : undefined}>
+                            {onPressAvatar ? (
+                                <Pressable onPress={() => onPressAvatar(message)} accessibilityRole="button" accessibilityLabel={`View ${message.author}'s profile`}>{avatar}</Pressable>
+                            ) : avatar}
+                        </View>
+                    )}
                     <Pressable
                         style={[styles.content, grouped && styles.groupedContent]}
                         onPressIn={() => setPressed(true)}
@@ -58,19 +62,22 @@ function MessageItem({ message, onPressAvatar, onReply, onSwipeReply, replyTo, g
                         accessibilityActions={onReply ? [{ name: 'activate', label: 'Message actions' }] : undefined}
                         onAccessibilityAction={onReply ? () => onReply(message) : undefined}
                     >
-                        {message.replyToMessageId ? (
-                            <View style={styles.reply}>
-                                <Icon name="reply" size={15} color={colors.textSecondary} />
-                                <Text style={styles.replyText} numberOfLines={1}>{replyTo ? `${replyTo.author}: ${replyTo.body}` : 'Original message unavailable'}</Text>
-                            </View>
-                        ) : null}
-                        {grouped ? null : (
-                            <View style={styles.meta}>
-                                <Text style={[styles.author, message.own && styles.ownAuthor]}>{message.author}</Text>
-                                <Text style={styles.time}>{message.time}</Text>
-                            </View>
-                        )}
-                        <Text style={styles.text}>{message.body}</Text>
+                        <View style={message.deliveryStatus === 'sending' ? styles.sending : undefined}>
+                            {message.replyToMessageId ? (
+                                <View style={styles.reply}>
+                                    <Icon name="reply" size={15} color={colors.textSecondary} />
+                                    <Text style={styles.replyText} numberOfLines={1}>{replyTo ? `${replyTo.author}: ${replyTo.body}` : 'Original message unavailable'}</Text>
+                                </View>
+                            ) : null}
+                            {grouped ? null : (
+                                <View style={styles.meta}>
+                                    <Text style={[styles.author, message.own && styles.ownAuthor]}>{message.author}</Text>
+                                    <Text style={styles.time}>{message.time}</Text>
+                                </View>
+                            )}
+                            <Text style={styles.text}>{message.body}</Text>
+                        </View>
+                        {message.deliveryStatus === 'failed' ? <Text style={styles.failed}>Failed</Text> : null}
                     </Pressable>
                 </Animated.View>
             </GestureDetector>
@@ -98,4 +105,6 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     ownAuthor: { color: colors.accent },
     time: { color: colors.textSecondary, fontSize: 10 },
     text: { color: colors.text, fontSize: 14, lineHeight: 21 },
+    sending: { opacity: 0.7 },
+    failed: { color: colors.danger, fontSize: 12, marginTop: 2 },
 });

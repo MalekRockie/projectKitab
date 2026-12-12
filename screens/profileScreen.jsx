@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import Icon from 'react-native-vector-icons/MaterialIcons';
+import { useNavigation } from '@react-navigation/native';
 import { useCUserStore } from '../services/storage/store/cUserStore';
 import { getCurrentUser, getPublicProfile, toggleFollowUser } from '../services/api/user/currentUser';
 import ScreenHeader from '../components/common/ScreenHeader';
@@ -12,6 +14,7 @@ import { avatarImageSource } from '../components/common/UserAvatar';
 
 export const ProfileScreen = ({ route }) => {
     const userId = route?.params?.userId;
+    const navigation = useNavigation();
     const updateProfile = useCUserStore(state => state.updateProfile);
     const currentUserId = useCUserStore(state => state.userId);
     const colors = useTheme();
@@ -131,6 +134,24 @@ export const ProfileScreen = ({ route }) => {
                         <Text style={styles.editButtonText}>Edit Profile</Text>
                     </Pressable> : (
                         <View style={styles.profileActions}>
+                            <Pressable
+                                android_disableSound
+                                onPress={() => navigation.navigate('ProfileDirectChat', {
+                                    directTarget: {
+                                        userId: String(profileUserId ?? userId),
+                                        username: shownUsername,
+                                        displayName: shownDisplayName,
+                                        requestId: `${Date.now()}-${Math.random()}`,
+                                    },
+                                })}
+                                disabled={!(profileUserId ?? userId)}
+                                accessibilityRole="button"
+                                accessibilityLabel="Message user"
+                                hitSlop={4}
+                                style={({ pressed }) => [styles.messageButton, pressed && styles.editButtonPressed]}
+                            >
+                                <Icon name="chat-bubble-outline" size={19} color={colors.text} />
+                            </Pressable>
                             <Pressable
                                 onPress={handleFollow}
                                 disabled={followBusy || !(profileUserId ?? userId)}
@@ -259,6 +280,17 @@ const createStyles = (colors) => StyleSheet.create({
         minWidth: 88,
         marginTop: 12,
         paddingHorizontal: 14,
+        justifyContent: 'center',
+        alignItems: 'center',
+        borderRadius: 18,
+        borderWidth: 1,
+        borderColor: colors.divider,
+        backgroundColor: colors.surface,
+    },
+    messageButton: {
+        width: 36,
+        height: 36,
+        marginTop: 12,
         justifyContent: 'center',
         alignItems: 'center',
         borderRadius: 18,

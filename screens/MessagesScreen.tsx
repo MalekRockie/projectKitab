@@ -16,10 +16,11 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useIsFocused } from '@react-navigation/native';
+import axios from 'axios';
 import { useTheme } from '../theme/useTheme';
 import { ThemeColors } from '../theme/colors';
 import { useCUserStore } from '../services/storage/store/cUserStore';
-import { Conversation, ConversationMessage, getConversationMessages, getConversations } from '../services/api/messages/conversations';
+import { Conversation, ConversationMessage, getConversationMessages, getConversations, getDirectMessages, sendFirstDirectMessage } from '../services/api/messages/conversations';
 import {
     Circle,
     CircleChannel,
@@ -41,8 +42,8 @@ import {
     renameCircleFolder,
     updateCircleOrder,
 } from '../services/api/messages/circles';
-import { Message, createMessageSendEvent, formatMessageTime, getConversationInitials, mapConversationMessage } from '../services/messages/messageMapping';
-import { useMessagesSocket } from '../services/messages/useMessagesSocket';
+import { Message, formatMessageTime, getConversationInitials, mapConversationMessage } from '../services/messages/messageMapping';
+import { SocketSend, useMessagesConnection } from '../services/messages/MessagesConnection';
 import { SERVERS, Server } from '../data/circles';
 import CircleChannelList from '../components/messages/CircleChannelList';
 import ChatView from '../components/messages/ChatView';
@@ -59,7 +60,17 @@ import CircleRail, { CircleDragEntity, CircleDropTarget } from '../components/me
 import DirectInbox from '../components/messages/DirectInbox';
 import { useCircleDrawer } from '../components/messages/useCircleDrawer';
 
-type MessagesScreenProps = { onOpenSidebar: () => void; onNavigationBarVisibilityChange: (visible: boolean) => void; bottomBarVisible: boolean };
+type DirectTarget = { userId: string; username: string; displayName?: string; requestId: string };
+type MessagesScreenProps = { onOpenSidebar: () => void; onNavigationBarVisibilityChange: (visible: boolean) => void; bottomBarVisible: boolean; route?: { params?: { directTarget?: DirectTarget } }; onBackToOrigin?: () => void };
+const ACK_TIMEOUT_MS = 15000;
+const profileMessagesKey = (userId: string) => `profile:${userId}`;
+
+function newClientMessageId() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, character => {
+        const value = Math.floor(Math.random() * 16);
+        return (character === 'x' ? value : (value % 4) + 8).toString(16);
+    });
+}
 
 function mapCircleChannelMessage(message: CircleChannelMessage, currentUserId: string): Message {
     const senderName = message.sender.nickname || message.sender.display_name || message.sender.username || 'Unknown member';
@@ -77,7 +88,7 @@ function mapCircleChannelMessage(message: CircleChannelMessage, currentUserId: s
     };
 }
 
-export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilityChange, bottomBarVisible }: MessagesScreenProps) {
+export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilityChange, bottomBarVisible, route, onBackToOrigin }: MessagesScreenProps) {
     const colors = useTheme();
     const isFocused = useIsFocused();
     const { width } = useWindowDimensions();
@@ -87,7 +98,7 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
     const currentUsername = useCUserStore(state => state.username);
     const currentDisplayName = useCUserStore(state => state.displayName);
     const [profile, setProfile] = useState<CircleProfile | null>(null);
-    const [mode, setMode] = useState<'servers' | 'direct'>('servers');
+    const [mode, setMode] = useState<'servers' | 'direct'>(onBackToOrigin ? 'direct' : 'servers');
     const [serverId, setServerId] = useState('');
     const [roomId, setRoomId] = useState('');
     const [circles, setCircles] = useState<Circle[]>([]);
@@ -117,7 +128,17 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
     const [directMessages, setDirectMessages] = useState<Record<string, Message[]>>({});
     const [messagesLoading, setMessagesLoading] = useState(false);
     const [messagesError, setMessagesError] = useState<string | null>(null);
-    const [directChatOpen, setDirectChatOpen] = useState(false);
+    const [directChatOpen, setDirectChatOpen] = useState(Boolean(onBackToOrigin));
+    const [profileTarget, setProfileTarget] = useState<DirectTarget | null>(onBackToOrigin ? route?.params?.directTarget ?? null : null);
+    const [profileConversation, setProfileConversation] = useState<Conversation | null>(null);
+    const [targetLoading, setTargetLoading] = useState(Boolean(onBackToOrigin && route?.params?.directTarget));
+    const [targetError, setTargetError] = useState<string | null>(onBackToOrigin && !route?.params?.directTarget ? 'We couldn’t open this conversation.' : null);
+    const [firstSending, setFirstSending] = useState(false);
+    const targetGeneration = useRef(0);
+    const mounted = useRef(true);
+    const handledTarget = useRef<string | null>(null);
+    const firstSendingRef = useRef<string | null>(null);
+    const firstTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
     const [modeChangeDirection, setModeChangeDirection] = useState<'toDirect' | 'toCircles' | null>(null);
     const [draft, setDraft] = useState('');
     const [replySelection, setReplySelection] = useState<{ chatKey: string; message: Message } | null>(null);
@@ -143,16 +164,27 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
     }, []);
 
     useEffect(() => {
-        refreshCircles();
-    }, [refreshCircles]);
+        if (!onBackToOrigin) refreshCircles();
+    }, [onBackToOrigin, refreshCircles]);
 
     const refreshConversations = useCallback(async () => {
+        const existing = new Map(conversationsRef.current.map(item => [item.id, item]));
         setConversationsLoading(true);
         setConversationsError(null);
         try {
             const response = await getConversations();
             if (!Array.isArray(response?.conversations)) throw new Error('Invalid conversations response');
-            setConversations(response.conversations);
+            setConversations(previous => {
+                const currentById = new Map(previous.map(item => [item.id, item]));
+                return [
+                    ...previous.filter(item => !existing.has(item.id) && !response.conversations.some(conversation => conversation.id === item.id)),
+                    ...response.conversations.map(item => {
+                        const current = currentById.get(item.id);
+                        return current && current !== existing.get(item.id)
+                            && Date.parse(current.last_activity_at) > Date.parse(item.last_activity_at) ? current : item;
+                    }),
+                ];
+            });
         } catch (error) {
             console.warn('Could not load direct conversations', error);
             setConversationsError('We couldn’t load your conversations. Check your connection and try again.');
@@ -162,18 +194,90 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
     }, []);
 
     useEffect(() => {
-        refreshConversations();
-    }, [refreshConversations]);
+        if (isFocused && !onBackToOrigin) refreshConversations();
+    }, [isFocused, onBackToOrigin, refreshConversations]);
 
-    const handleIncomingMessage = (incoming: ConversationMessage | CircleChannelMessage) => {
+    const openProfileDirect = useCallback(async (target: DirectTarget) => {
+        const generation = ++targetGeneration.current;
+        setProfileTarget(target);
+        setProfileConversation(null);
+        setActiveConversationId(null);
+        setTargetLoading(true);
+        setTargetError(null);
+        setMessagesLoading(false);
+        setMessagesError(null);
+        setDraft('');
+        setReplySelection(null);
+        setMode('direct');
+        setDirectChatOpen(true);
+        try {
+            const response = await getDirectMessages(target.userId);
+            if (generation !== targetGeneration.current) return;
+            if (!response?.conversation_id || !Array.isArray(response.messages)) throw new Error('Invalid direct conversation response');
+            const conversation: Conversation = {
+                id: response.conversation_id, type: 'direct', created_at: '', last_activity_at: '',
+                participant: { user_id: target.userId, username: target.username, display_name: target.displayName },
+                last_message: null,
+            };
+            const latest = [...response.messages].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())[0];
+            if (latest) {
+                conversation.last_activity_at = latest.created_at;
+                conversation.last_message = {
+                    id: latest.id, sender_id: latest.sender_id, content: latest.content, created_at: latest.created_at,
+                };
+            }
+            const messages = [...response.messages]
+                .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
+                .map(message => mapConversationMessage(message, conversation, currentUserId));
+            setProfileConversation(conversation);
+            setConversations(previous => previous.some(item => item.id === conversation.id) ? previous : [conversation, ...previous]);
+            setDirectMessages(previous => {
+                const profileKey = profileMessagesKey(target.userId);
+                const unique = new Map([...messages, ...(previous[conversation.id] ?? []), ...(previous[profileKey] ?? [])].map(message => [message.id, message]));
+                const next = { ...previous, [conversation.id]: [...unique.values()] };
+                delete next[profileKey];
+                return next;
+            });
+            setActiveConversationId(conversation.id);
+        } catch (error) {
+            if (generation !== targetGeneration.current) return;
+            if (!(axios.isAxiosError(error) && error.response?.status === 404 && error.response.data?.code === 'direct_conversation_not_found')) {
+                console.warn('Could not open direct conversation', error);
+                setTargetError('We couldn’t open this conversation. Check your connection and try again.');
+            }
+        } finally {
+            if (generation === targetGeneration.current) setTargetLoading(false);
+        }
+    }, [currentUserId]);
+
+    useEffect(() => {
+        mounted.current = true;
+        const timers = firstTimers.current;
+        return () => {
+            mounted.current = false;
+            targetGeneration.current += 1;
+            handledTarget.current = null;
+            timers.forEach(timer => clearTimeout(timer));
+            timers.clear();
+        };
+    }, []);
+
+    useEffect(() => {
+        const target = route?.params?.directTarget;
+        if (!isFocused || !target || handledTarget.current === target.requestId) return;
+        handledTarget.current = target.requestId;
+        openProfileDirect(target);
+    }, [isFocused, openProfileDirect, route?.params?.directTarget]);
+
+    const handleIncomingMessage = (incoming: ConversationMessage | CircleChannelMessage, acknowledgedId?: string) => {
         if ('channel_id' in incoming) {
             const mappedMessage = mapCircleChannelMessage(incoming, currentUserId);
             setChannelMessagesById(previous => {
                 const existing = previous[incoming.channel_id] ?? [];
-                if (existing.some(message => message.id === mappedMessage.id)) return previous;
-                const optimisticIndex = mappedMessage.own
-                    ? existing.findIndex(message => message.id.startsWith('pending-') && message.body === mappedMessage.body)
-                    : -1;
+                if (existing.some(message => message.id === mappedMessage.id)) {
+                    return acknowledgedId ? { ...previous, [incoming.channel_id]: existing.filter(message => message.id !== acknowledgedId) } : previous;
+                }
+                const optimisticIndex = acknowledgedId ? existing.findIndex(message => message.id === acknowledgedId) : -1;
                 const nextMessages = [...existing];
                 if (optimisticIndex >= 0) nextMessages.splice(optimisticIndex, 1, { ...mappedMessage, replyToMessageId: mappedMessage.replyToMessageId ?? existing[optimisticIndex].replyToMessageId });
                 else nextMessages.push(mappedMessage);
@@ -185,10 +289,10 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
         const mappedMessage = mapConversationMessage(incoming, conversation, currentUserId);
         setDirectMessages(previous => {
             const existing = previous[incoming.conversation_id] ?? [];
-            if (existing.some(message => message.id === mappedMessage.id)) return previous;
-            const optimisticIndex = mappedMessage.own
-                ? existing.findIndex(message => message.id.startsWith('pending-') && message.body === mappedMessage.body)
-                : -1;
+            if (existing.some(message => message.id === mappedMessage.id)) {
+                return acknowledgedId ? { ...previous, [incoming.conversation_id]: existing.filter(message => message.id !== acknowledgedId) } : previous;
+            }
+            const optimisticIndex = acknowledgedId ? existing.findIndex(message => message.id === acknowledgedId) : -1;
             const nextMessages = [...existing];
             if (optimisticIndex >= 0) nextMessages.splice(optimisticIndex, 1, { ...mappedMessage, replyToMessageId: mappedMessage.replyToMessageId ?? existing[optimisticIndex].replyToMessageId });
             else nextMessages.push(mappedMessage);
@@ -207,7 +311,23 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
             }
             : item));
     };
-    const { socketRef, status: socketStatus, reconnect: reconnectSocket } = useMessagesSocket(true, handleIncomingMessage);
+    const { status: socketStatus, reconnect: reconnectSocket, send: sendSocketMessage } = useMessagesConnection(handleIncomingMessage, markSocketMessagesFailed);
+
+    function markSocketMessagesFailed(items: SocketSend[]) {
+        for (const item of items) {
+            if ('channel_id' in item.destination) {
+                const id = item.destination.channel_id;
+                setChannelMessagesById(previous => ({
+                    ...previous, [id]: (previous[id] ?? []).map(message => message.id === item.id ? { ...message, deliveryStatus: 'failed' } : message),
+                }));
+            } else {
+                const id = item.destination.conversation_id;
+                setDirectMessages(previous => ({
+                    ...previous, [id]: (previous[id] ?? []).map(message => message.id === item.id ? { ...message, deliveryStatus: 'failed' } : message),
+                }));
+            }
+        }
+    }
 
     const loadConversationMessages = useCallback(async (conversationId: string, isCurrent: () => boolean = () => true) => {
         setMessagesLoading(true);
@@ -413,15 +533,17 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
     const circleHeaderNode = renderCircleHeader(true);
     // The drawer's top bar already shows the name and member count.
     const drawerHeaderNode = renderCircleHeader(false);
-    const activeConversation = conversations.find(item => item.id === activeConversationId) ?? null;
+    const activeConversation = conversations.find(item => item.id === activeConversationId)
+        ?? (profileConversation?.id === activeConversationId ? profileConversation : null);
     const activeChatId = room?.id ?? '';
     const activeChatKey = mode === 'direct' ? `direct-${activeConversationId ?? ''}` : `circle-${activeChatId}`;
     const replyTo = replySelection?.chatKey === activeChatKey ? replySelection.message : null;
     const activeMessages = mode === 'servers'
         ? channelMessagesById[activeChatId] ?? []
-        : activeConversationId ? directMessages[activeConversationId] ?? [] : [];
+        : directMessages[activeConversationId ?? (profileTarget ? profileMessagesKey(profileTarget.userId) : '')] ?? [];
     const activeChannelHistory = mode === 'servers' ? channelHistoryById[activeChatId] : undefined;
-    const directName = activeConversation?.participant.display_name || activeConversation?.participant.username || 'Direct message';
+    const directName = activeConversation?.participant.display_name || activeConversation?.participant.username
+        || profileTarget?.displayName || profileTarget?.username || 'Direct message';
 
     const inMobileDirectChat = !wide && mode === 'direct' && directChatOpen;
 
@@ -587,16 +709,29 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
     };
 
     const openDirectChat = (nextConversation: Conversation) => {
+        targetGeneration.current += 1;
+        setProfileTarget(null);
+        setProfileConversation(null);
+        setTargetLoading(false);
+        setTargetError(null);
+        setMessagesLoading(false);
+        setMessagesError(null);
         setModeChangeDirection(null);
         setActiveConversationId(nextConversation.id);
         setDirectChatOpen(true);
     };
     const showCircles = () => {
+        targetGeneration.current += 1;
+        setProfileTarget(null);
+        setTargetLoading(false);
         setModeChangeDirection('toCircles');
         setMode('servers');
         drawer.closeDrawer();
     };
     const showDirect = () => {
+        targetGeneration.current += 1;
+        setProfileTarget(null);
+        setTargetLoading(false);
         setModeChangeDirection('toDirect');
         setMode('direct');
         setDirectChatOpen(false);
@@ -605,73 +740,130 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
         const body = draft.trim();
         if (!body) return;
         if (mode === 'servers') {
-            const socket = socketRef.current;
-            if (!activeChatId || !socket || socket.readyState !== WebSocket.OPEN) return;
+            if (!activeChatId || socketStatus !== 'connected') return;
             const createdAt = new Date().toISOString();
             const optimisticMessage: Message = {
-                id: `pending-${Date.now()}`,
+                id: `pending-${newClientMessageId()}`,
                 author: 'You',
                 body,
                 time: formatMessageTime(createdAt),
                 createdAt,
                 own: true,
                 replyToMessageId: replyTo?.id,
+                deliveryStatus: 'sending',
             };
-            try {
-                socket.send(JSON.stringify(createMessageSendEvent({ channel_id: activeChatId }, body, replyTo?.id)));
-                setChannelMessagesById(previous => ({
-                    ...previous,
-                    [activeChatId]: [...(previous[activeChatId] ?? []), optimisticMessage],
-                }));
-                setDraft('');
-                setReplySelection(null);
-                setCircleMessagesError(null);
-                scrollToLatest();
-            } catch (error) {
-                console.warn('Could not send circle channel message', error);
-                setCircleMessagesError('Your message couldn’t be sent. Please try again.');
-            }
+            setChannelMessagesById(previous => ({
+                ...previous,
+                [activeChatId]: [...(previous[activeChatId] ?? []), optimisticMessage],
+            }));
+            sendSocketMessage({ id: optimisticMessage.id, destination: { channel_id: activeChatId }, body, replyToId: replyTo?.id });
+            setDraft('');
+            setReplySelection(null);
+            setCircleMessagesError(null);
+            scrollToLatest();
             return;
         }
         if (mode === 'direct') {
-            const socket = socketRef.current;
-            if (!activeConversationId || !socket || socket.readyState !== WebSocket.OPEN) return;
+            if (!activeConversationId && profileTarget && !targetLoading && !targetError) {
+                if (firstSendingRef.current) return;
+                const clientId = newClientMessageId();
+                const pendingId = `pending-${clientId}`;
+                const profileKey = profileMessagesKey(profileTarget.userId);
+                const createdAt = new Date().toISOString();
+                firstSendingRef.current = clientId;
+                setFirstSending(true);
+                const generation = targetGeneration.current;
+                const optimisticMessage: Message = {
+                    id: pendingId, author: 'You', body, time: formatMessageTime(createdAt),
+                    createdAt, own: true, deliveryStatus: 'sending',
+                };
+                setDirectMessages(previous => ({ ...previous, [profileKey]: [...(previous[profileKey] ?? []), optimisticMessage] }));
+                setDraft('');
+                scrollToLatest();
+                const markFailed = () => {
+                    if (!mounted.current) return;
+                    setDirectMessages(previous => Object.fromEntries(Object.entries(previous).map(([key, messages]) => [
+                        key, messages.map(item => item.id === pendingId ? { ...item, deliveryStatus: 'failed' as const } : item),
+                    ])));
+                    if (firstSendingRef.current === clientId) {
+                        firstSendingRef.current = null;
+                        setFirstSending(false);
+                    }
+                };
+                firstTimers.current.set(clientId, setTimeout(() => {
+                    console.warn('Timed out waiting for first message acknowledgment');
+                    markFailed();
+                    firstTimers.current.delete(clientId);
+                }, ACK_TIMEOUT_MS));
+                sendFirstDirectMessage(profileTarget.userId, body, clientId).then(response => {
+                    if (!mounted.current) return;
+                    if (!response?.conversation_id || !response.message?.id || response.message.conversation_id !== response.conversation_id) {
+                        throw new Error('Invalid first message response');
+                    }
+                    const message = response.message;
+                    const conversation: Conversation = {
+                        id: response.conversation_id,
+                        type: 'direct',
+                        created_at: message.created_at,
+                        last_activity_at: message.created_at,
+                        participant: { user_id: profileTarget.userId, username: profileTarget.username, display_name: profileTarget.displayName },
+                        last_message: { id: message.id, sender_id: message.sender_id, content: message.content, created_at: message.created_at },
+                    };
+                    setConversations(previous => {
+                        const current = previous.find(item => item.id === conversation.id);
+                        const latest = current && Date.parse(current.last_activity_at) > Date.parse(conversation.last_activity_at) ? current : conversation;
+                        return [latest, ...previous.filter(item => item.id !== conversation.id)];
+                    });
+                    setDirectMessages(previous => {
+                        const mapped = mapConversationMessage(message, conversation, currentUserId);
+                        const existing = [...(previous[conversation.id] ?? []), ...(previous[profileKey] ?? [])];
+                        const replaced = existing.map(item => item.id === pendingId ? mapped : item);
+                        const unique = new Map([...replaced, mapped].map(item => [item.id, item]));
+                        const next = { ...previous, [conversation.id]: [...unique.values()] };
+                        delete next[profileKey];
+                        return next;
+                    });
+                    if (generation === targetGeneration.current) {
+                        setProfileConversation(conversation);
+                        setActiveConversationId(conversation.id);
+                        setMessagesError(null);
+                        scrollToLatest();
+                    }
+                }).catch(error => {
+                    console.warn('Could not send first direct message', error);
+                    markFailed();
+                }).finally(() => {
+                    const timer = firstTimers.current.get(clientId);
+                    if (timer) clearTimeout(timer);
+                    firstTimers.current.delete(clientId);
+                    if (firstSendingRef.current === clientId) {
+                        firstSendingRef.current = null;
+                        if (mounted.current) setFirstSending(false);
+                    }
+                });
+                return;
+            }
+            if (!activeConversationId || socketStatus !== 'connected') return;
             const createdAt = new Date().toISOString();
             const optimisticMessage: Message = {
-                id: `pending-${Date.now()}`,
+                id: `pending-${newClientMessageId()}`,
                 author: 'You',
                 body,
                 time: formatMessageTime(createdAt),
                 createdAt,
                 own: true,
                 replyToMessageId: replyTo?.id,
+                deliveryStatus: 'sending',
             };
 
-            try {
-                socket.send(JSON.stringify(createMessageSendEvent({ conversation_id: activeConversationId }, body, replyTo?.id)));
-                setDirectMessages(previous => ({
-                    ...previous,
-                    [activeConversationId]: [...(previous[activeConversationId] ?? []), optimisticMessage],
-                }));
-                setConversations(previous => previous.map(item => item.id === activeConversationId
-                    ? {
-                        ...item,
-                        last_activity_at: createdAt,
-                        last_message: {
-                            id: optimisticMessage.id,
-                            sender_id: currentUserId,
-                            content: body,
-                            created_at: createdAt,
-                        },
-                    }
-                    : item));
-                setDraft('');
-                setReplySelection(null);
-                scrollToLatest();
-            } catch (error) {
-                console.warn('Could not send direct message', error);
-                setMessagesError('Your message couldn’t be sent. Please try again.');
-            }
+            setDirectMessages(previous => ({
+                ...previous,
+                [activeConversationId]: [...(previous[activeConversationId] ?? []), optimisticMessage],
+            }));
+            sendSocketMessage({ id: optimisticMessage.id, destination: { conversation_id: activeConversationId }, body, replyToId: replyTo?.id });
+            setDraft('');
+            setReplySelection(null);
+            scrollToLatest();
             return;
         }
     };
@@ -695,28 +887,29 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
             <ChatView
                 wide={wide}
                 listRef={messageListRef}
-                listKey={direct ? `direct-${activeConversationId ?? 'none'}` : `circle-${activeChatId}`}
+                listKey={direct ? profileTarget ? `direct-profile-${profileTarget.userId}` : `direct-${activeConversationId ?? 'none'}` : `circle-${activeChatId}`}
                 messages={activeMessages}
                 onNavigationBarVisibilityChange={onNavigationBarVisibilityChange}
                 onReply={message => setReplySelection({ chatKey: activeChatKey, message })}
                 reportContextId={!direct ? server?.id : undefined}
-                title={direct ? (activeConversation ? directName : 'Select a conversation') : room?.name ?? 'Choose a circle'}
-                subtitle={direct ? activeConversation?.participant.username ?? '' : server && room ? `${server.name} · ${room.name}` : ''}
+                title={direct ? (activeConversation || profileTarget ? directName : 'Select a conversation') : room?.name ?? 'Choose a circle'}
+                subtitle={direct ? activeConversation?.participant.username ?? profileTarget?.username ?? '' : server && room ? `${server.name} · ${room.name}` : ''}
                 leading={direct ? (activeConversation ? { initials: getConversationInitials(activeConversation) } : undefined) : room ? 'hash' : undefined}
-                loading={direct ? messagesLoading : circleMessagesLoading}
-                error={direct ? messagesError : circleMessagesError}
+                loading={direct ? targetLoading || messagesLoading : circleMessagesLoading}
+                error={direct ? targetError || messagesError : circleMessagesError}
                 hasOlderMessages={!direct && Boolean(activeChannelHistory?.hasMore)}
                 loadingOlderMessages={!direct && loadingOlderChannelId === activeChatId}
                 olderMessagesError={!direct && loadingOlderChannelId !== activeChatId ? olderMessagesError : null}
                 onLoadOlderMessages={direct ? undefined : loadOlderCircleMessages}
                 onRetry={() => {
-                    if (direct && activeConversationId) loadConversationMessages(activeConversationId);
+                    if (direct && targetError && profileTarget) openProfileDirect(profileTarget);
+                    else if (direct && activeConversationId) loadConversationMessages(activeConversationId);
                     else if (server && room) loadCircleChannelMessages(server.id, room.id);
                 }}
-                emptyTitle={!direct ? (server ? 'A fresh start' : 'No circles yet') : activeConversationId ? 'No messages yet' : 'Choose a conversation'}
+                emptyTitle={!direct ? (server ? 'A fresh start' : 'No circles yet') : activeConversationId || profileTarget ? 'No messages yet' : 'Choose a conversation'}
                 emptyCopy={!direct
                     ? server ? 'Messages in this channel will appear here.' : 'Create a circle to get started.'
-                    : activeConversationId
+                    : activeConversationId || profileTarget
                         ? 'Messages in this conversation will appear here.'
                         : 'Select someone from your direct message history to open the chat.'}
                 composer={{
@@ -726,13 +919,14 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
                     replyTo,
                     onCancelReply: () => setReplySelection(null),
                     placeholder: direct
-                        ? activeConversation ? `Message ${directName}` : 'Choose a conversation'
+                        ? activeConversation || profileTarget ? `Message ${directName}` : 'Choose a conversation'
                         : room ? `Message #${room.name}` : 'Select a channel',
-                    disabled: direct ? !activeConversationId : !room,
-                    connection: { status: socketStatus, onReconnect: reconnectSocket },
+                    disabled: direct ? targetLoading || Boolean(targetError) || firstSending || (!activeConversationId && !profileTarget) : !room,
+                    connection: direct && profileTarget && !activeConversationId ? undefined : { status: socketStatus, onReconnect: reconnectSocket },
                 }}
                 {...handlers}
                 onPressAvatar={direct ? undefined : openProfile}
+                backLabel={onBackToOrigin ? 'Go back' : undefined}
             />
         );
     };
@@ -811,6 +1005,16 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
             </ScrollView>
         </View>
     );
+    if (onBackToOrigin) {
+        return (
+            <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+                {isFocused ? <StatusBar barStyle={colors.background === '#000000' ? 'light-content' : 'dark-content'} backgroundColor={colors.background} /> : null}
+                <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+                    {renderChat({ onBack: onBackToOrigin })}
+                </KeyboardAvoidingView>
+            </SafeAreaView>
+        );
+    }
     return (
         <SafeAreaView style={styles.safeArea} edges={bottomBarVisible ? ['top'] : ['top', 'bottom']}>
             {isFocused ? <StatusBar barStyle={colors.background === '#000000' ? 'light-content' : 'dark-content'} backgroundColor={colors.background} /> : null}
@@ -848,7 +1052,7 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
                         ) : <>
                             <GestureDetector gesture={appSidebarGesture}>
                                 <Animated.View
-                                    key={mode === 'direct' ? `direct-chat-${activeConversationId ?? 'none'}` : 'circle-chat'}
+                                    key={mode === 'direct' ? 'direct-chat' : 'circle-chat'}
                                     entering={mode === 'direct'
                                         ? SlideInRight.duration(240)
                                         : modeChangeDirection === 'toCircles' ? SlideInLeft.duration(240) : undefined}
@@ -859,7 +1063,7 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
                                             : mode === 'direct' ? SlideOutRight.duration(240) : undefined}
                                     style={mode === 'direct' ? [styles.chatPane, StyleSheet.absoluteFillObject] : styles.chatPane}
                                 >
-                                    {renderChat(mode === 'direct' ? { onBack: () => setDirectChatOpen(false) } : { onOpenChannels: drawer.openDrawer })}
+                                    {renderChat(mode === 'direct' ? { onBack: () => { targetGeneration.current += 1; setProfileTarget(null); setTargetLoading(false); setDirectChatOpen(false); } } : { onOpenChannels: drawer.openDrawer })}
                                 </Animated.View>
                             </GestureDetector>
                             {mode === 'servers' ? (

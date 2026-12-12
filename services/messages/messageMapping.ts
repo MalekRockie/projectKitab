@@ -1,7 +1,7 @@
 import { Conversation, ConversationMessage } from '../api/messages/conversations';
 import { CircleChannelMessage } from '../api/messages/circles';
 
-export type Message = { id: string; author: string; body: string; time: string; own?: boolean; senderId?: string; avatarUrl?: string | null; createdAt?: string; replyToMessageId?: string | null };
+export type Message = { id: string; author: string; body: string; time: string; own?: boolean; senderId?: string; avatarUrl?: string | null; createdAt?: string; replyToMessageId?: string | null; deliveryStatus?: 'sending' | 'failed' };
 
 export const MESSAGE_RUN_WINDOW_MS = 10 * 60 * 1000;
 

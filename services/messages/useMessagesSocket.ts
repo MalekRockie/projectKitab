@@ -10,6 +10,8 @@ export type SocketStatus = 'idle' | 'connecting' | 'connected' | 'error';
 export function useMessagesSocket(
     enabled: boolean,
     onMessage: (message: ConversationMessage | CircleChannelMessage) => void,
+    onSendError: (message: string) => void,
+    onDisconnect: () => void,
 ) {
     const userToken = useUTStore(state => state.userToken);
     const [status, setStatus] = useState<SocketStatus>('idle');
@@ -18,6 +20,10 @@ export function useMessagesSocket(
     // Kept in a ref so a new handler identity never tears down the connection.
     const onMessageRef = useRef(onMessage);
     onMessageRef.current = onMessage;
+    const onSendErrorRef = useRef(onSendError);
+    onSendErrorRef.current = onSendError;
+    const onDisconnectRef = useRef(onDisconnect);
+    onDisconnectRef.current = onDisconnect;
 
     useEffect(() => {
         if (!enabled || !userToken) {
@@ -33,15 +39,25 @@ export function useMessagesSocket(
 
         socket.onopen = () => setStatus('connected');
         socket.onerror = error => {
+            if (socketRef.current !== socket) return;
             console.warn('Direct messaging socket error', error);
             setStatus('error');
+            onDisconnectRef.current();
         };
         socket.onclose = () => {
-            if (socketRef.current === socket) setStatus('error');
+            if (socketRef.current === socket) {
+                setStatus('error');
+                onDisconnectRef.current();
+            }
         };
         socket.onmessage = event => {
+            if (socketRef.current !== socket) return;
             try {
                 const payload = JSON.parse(event.data);
+                if (payload?.event === 'error') {
+                    onSendErrorRef.current(typeof payload.data?.message === 'string' ? payload.data.message : 'Messaging server error');
+                    return;
+                }
                 const incoming = findIncomingMessage(payload) ?? findIncomingCircleChannelMessage(payload);
                 if (!incoming) {
                     console.warn('Ignoring unrecognized direct-message socket frame', {
@@ -58,8 +74,8 @@ export function useMessagesSocket(
         };
 
         return () => {
-            socket.close();
             if (socketRef.current === socket) socketRef.current = null;
+            socket.close();
         };
     }, [enabled, retryCount, userToken]);
 

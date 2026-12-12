@@ -23,9 +23,11 @@ import { useSharedValue } from "react-native-reanimated";
 import { useSettingsSync } from "../services/sync/useSettingsSync";
 import { getMainTabActions, MainTab } from './mainTabNavigation';
 import { useTheme } from "../theme/useTheme";
+import { MessagesConnectionProvider } from '../services/messages/MessagesConnection';
 
 const Stack = createStackNavigator();
 const Tabs = createBottomTabNavigator();
+const ignoreNavigationBarVisibility = () => {};
 
 function MainAppNavigator() {
     useSettingsSync();
@@ -79,6 +81,7 @@ function MainAppNavigator() {
     }, [sidebarTab]);
 
     return (
+        <MessagesConnectionProvider>
         <View style={{ flex: 1 }}>
             <Stack.Navigator
                 screenOptions={{
@@ -114,6 +117,9 @@ function MainAppNavigator() {
                     )}
                 </Stack.Screen>
                 <Stack.Screen name={"Profile"} component={ProfileScreen}/>
+                <Stack.Screen name="ProfileDirectChat">
+                    {props => <MessagesScreen {...props} onOpenSidebar={openSidebar} onNavigationBarVisibilityChange={ignoreNavigationBarVisibility} bottomBarVisible={false} onBackToOrigin={() => props.navigation.goBack()} />}
+                </Stack.Screen>
                 <Stack.Screen name={"PostScreen"} component={PostScreen} />
                 <Stack.Screen
                     name={"CommentScreen"} component={CommentFocusScreen}
@@ -147,6 +153,7 @@ function MainAppNavigator() {
             />
 
         </View>
+        </MessagesConnectionProvider>
     );
 }
 

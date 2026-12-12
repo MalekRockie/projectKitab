@@ -5,6 +5,10 @@ import { ProfileScreen } from '../screens/profileScreen';
 import { getPublicProfile, toggleFollowUser } from '../services/api/user/currentUser';
 
 const mockUpdateProfile = jest.fn();
+const mockNavigate = jest.fn();
+jest.mock('@react-navigation/native', () => ({
+    useNavigation: () => ({ navigate: mockNavigate }),
+}));
 jest.mock('../services/storage/store/cUserStore', () => ({
     useCUserStore: (selector: (state: object) => unknown) => selector({ userId: 'me', updateProfile: mockUpdateProfile }),
 }));
@@ -18,6 +22,7 @@ jest.mock('../components/common/ScreenHeader', () => 'ScreenHeader');
 jest.mock('../components/profile/ProfilePostsPager', () => 'ProfilePostsPager');
 jest.mock('../components/profile/ProfileOptionsMenu', () => 'ProfileOptionsMenu');
 jest.mock('../components/profile/EditProfileModal', () => 'EditProfileModal');
+jest.mock('react-native-vector-icons/MaterialIcons', () => 'Icon');
 
 const profile = (isFollowing: boolean, followers = 3) => ({
     id: 'other', username: 'other', is_following: isFollowing, followers_count: followers, following_count: 2,
@@ -100,6 +105,21 @@ it('does not show follow controls on your own profile', async () => {
     await act(async () => { renderer = ReactTestRenderer.create(<ProfileScreen route={{ params: { userId: 'me' } }} />); });
     expect(findButton(renderer!, 'Follow')).toBeUndefined();
     expect(findButton(renderer!, 'Unfollow')).toBeUndefined();
+    expect(findButton(renderer!, 'Message user')).toBeUndefined();
+    await act(() => { renderer!.unmount(); });
+});
+
+it('opens a direct message from another profile', async () => {
+    jest.mocked(getPublicProfile).mockResolvedValueOnce(profile(false));
+    let renderer: ReactTestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = ReactTestRenderer.create(<ProfileScreen route={{ params: { userId: 'other' } }} />); });
+    const message = findButton(renderer!, 'Message user')!;
+    expect(message).toBeDefined();
+    await act(() => { message.props.onPress(); });
+    expect(mockNavigate).toHaveBeenCalledWith('ProfileDirectChat', {
+        directTarget: { userId: 'other', username: 'other', displayName: undefined, requestId: expect.any(String) },
+    });
+    expect(toggleFollowUser).not.toHaveBeenCalled();
     await act(() => { renderer!.unmount(); });
 });
 
