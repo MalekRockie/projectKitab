@@ -1,6 +1,6 @@
 import { Image } from 'react-native';
 import { privateApi } from '../services/api/base';
-import { getMyPosts, getUserComments, getUserPosts, toggleFollowUser } from '../services/api/user/currentUser';
+import { getMyComments, getMyPosts, getUserComments, getUserPosts, toggleFollowUser } from '../services/api/user/currentUser';
 import { usePStore } from '../services/storage/store/postStore';
 import { getAuthorDisplayName } from '../utils/authorName';
 
@@ -77,6 +77,13 @@ it('fetches another user’s comments with encoded ID and pagination', async () 
     privateApi.get.mockResolvedValueOnce({ data });
     expect(await getUserComments('user/id', { page: 2, limit: 20 })).toBe(data);
     expect(privateApi.get).toHaveBeenCalledWith('/api/p/v1/users/user%2Fid/comments', { params: { page: 2, limit: 20 } });
+});
+
+it('fetches the current user’s comments from the posts endpoint', async () => {
+    const data = { comments: [{ id: 'reply', parent_comment: { id: 'parent' } }], total_count: 1, has_more: false };
+    privateApi.get.mockResolvedValueOnce({ data });
+    expect(await getMyComments({ page: 2, limit: 20 })).toBe(data);
+    expect(privateApi.get).toHaveBeenCalledWith('/api/p/v1/users/me/posts', { params: { type: 'comments', page: 2, limit: 20 } });
 });
 
 it('retains the media ID when storing a post block', () => {

@@ -1,15 +1,15 @@
 import React from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
-import { FlatList, Image, Pressable } from 'react-native';
+import { Dimensions, FlatList, Image, Pressable, StyleSheet } from 'react-native';
 import ProfilePostsPager from '../components/profile/ProfilePostsPager';
-import { getMyPosts, getUserComments, getUserPosts } from '../services/api/user/currentUser';
+import { getMyComments, getMyPosts, getUserComments, getUserPosts } from '../services/api/user/currentUser';
 import { usePStore } from '../services/storage/store/postStore';
 import PostComponent from '../components/posts/postComp';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
     require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 jest.mock('../services/api/base', () => ({ privateApi: {} }));
-jest.mock('../services/api/user/currentUser', () => ({ getMyPosts: jest.fn(), getUserPosts: jest.fn(), getUserComments: jest.fn() }));
+jest.mock('../services/api/user/currentUser', () => ({ getMyComments: jest.fn(), getMyPosts: jest.fn(), getUserPosts: jest.fn(), getUserComments: jest.fn() }));
 jest.mock('../theme/useTheme', () => ({ useTheme: () => require('../theme/colors').lightColors }));
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate: jest.fn() }) }));
 jest.mock('../components/posts/postComp', () => jest.fn(() => null));
@@ -28,8 +28,10 @@ jest.mock('react-native-reanimated', () => ({
 jest.mock('react-native-gesture-handler', () => ({
     GestureDetector: 'GestureDetector',
     Gesture: { Pan: () => {
-        const gesture: Record<string, () => unknown> = {};
-        ['activeOffsetX', 'failOffsetY', 'onBegin', 'onChange', 'onEnd'].forEach(name => { gesture[name] = () => gesture; });
+        const gesture: Record<string, any> = {};
+        ['activeOffsetX', 'failOffsetY', 'onBegin', 'onChange', 'onEnd'].forEach(name => {
+            gesture[name] = (value: unknown) => { gesture[`${name}Value`] = value; return gesture; };
+        });
         return gesture;
     } },
 }));
@@ -41,6 +43,7 @@ const response = (posts: object[] = []) => ({
 
 beforeEach(() => {
     jest.clearAllMocks();
+    jest.mocked(getMyComments).mockReset().mockResolvedValue({ comments: [], total_count: 0, has_more: false });
     usePStore.getState().reset();
     jest.spyOn(Image, 'prefetch').mockResolvedValue(true);
 });
@@ -69,23 +72,85 @@ it('keeps self posts and filters on the existing endpoint', async () => {
     await act(() => { renderer!.unmount(); });
 });
 
-it('shows display names for comments and replies on your profile', async () => {
-    jest.mocked(getMyPosts).mockResolvedValue(response([{
-        id: 'post', user_id: 'me', username: 'me', postblocks: [],
-        comments: [{
-            id: 'comment', user: { username: 'author', display_name: 'Comment Author' }, content: 'Comment text',
-            replies: [{ id: 'reply', user: { username: 'replier', display_name: 'Reply Author' }, content: 'Reply text' }],
-        }],
-    }]));
+it('moves the profile indicator with the pager on swipes and taps', async () => {
+    jest.mocked(getMyPosts).mockResolvedValue(response());
+    const width = Dimensions.get('window').width;
+    let renderer: ReactTestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = ReactTestRenderer.create(<ProfilePostsPager isSelf userId="me" />); });
+    const tabs = renderer!.root.findAllByType(Pressable).filter(node => node.props.accessibilityRole === 'tab');
+    await act(() => {
+        tabs.forEach((tab, index) => tab.props.onLayout({ nativeEvent: { layout: { x: index * 100, width: 100 } } }));
+    });
+    const indicator = () => StyleSheet.flatten(renderer!.root.findByProps({ testID: 'profile-tab-indicator' }).props.style);
+    expect(indicator()).toMatchObject({ opacity: 1, width: 100, transform: [{ translateX: 0 }] });
+    const gesture = renderer!.root.findByType('GestureDetector' as any).props.gesture;
+    await act(() => {
+        gesture.onBeginValue();
+        gesture.onChangeValue({ translationX: -width * 0.5 });
+        renderer!.update(<ProfilePostsPager isSelf userId="me" />);
+    });
+    expect(indicator()).toMatchObject({ width: 100, transform: [{ translateX: 50 }] });
+    await act(async () => { gesture.onEndValue({ velocityX: 0 }); });
+    expect(indicator()).toMatchObject({ width: 100, transform: [{ translateX: 100 }] });
+    await act(async () => { tabs[2].props.onPress(); });
+    expect(indicator()).toMatchObject({ width: 100, transform: [{ translateX: 200 }] });
+    const backGesture = renderer!.root.findByType('GestureDetector' as any).props.gesture;
+    await act(() => {
+        backGesture.onBeginValue();
+        backGesture.onChangeValue({ translationX: width * 0.5 });
+        renderer!.update(<ProfilePostsPager isSelf userId="me" />);
+    });
+    expect(indicator()).toMatchObject({ width: 100, transform: [{ translateX: 150 }] });
+    await act(async () => { backGesture.onEndValue({ velocityX: 0 }); });
+    await act(async () => { tabs[1].props.onPress(); });
+    await act(async () => { tabs[1].props.onPress(); });
+    expect(renderer!.root.findAllByProps({ children: 'All media' }).length).toBeGreaterThan(0);
+    await act(() => { renderer!.unmount(); });
+});
+
+it('loads and paginates your comments with their parent context', async () => {
+    const parent = { id: 'parent', user_id: 'other', user: { username: 'author', display_name: 'Comment Author' }, blocks: [{ content: 'Parent text' }] };
+    const comment = { id: 'reply', user_id: 'me', post_id: 'post', parent_comment_id: 'parent', parent_comment: parent, user: { username: 'me', display_name: 'My Name' }, blocks: [{ content: 'My reply' }] };
+    jest.mocked(getMyPosts).mockResolvedValue(response());
+    jest.mocked(getMyComments)
+        .mockResolvedValueOnce({ comments: [comment], total_count: 2, has_more: true })
+        .mockResolvedValueOnce({ comments: [{ id: 'direct', post_id: 'another-post', parent_post: { id: 'another-post', postblocks: [] } }], total_count: 2, has_more: false });
+    let renderer: ReactTestRenderer.ReactTestRenderer;
+    await act(async () => { renderer = ReactTestRenderer.create(<ProfilePostsPager isSelf userId="me" profileAvatar="/mine" />); });
+    expect(getMyComments).not.toHaveBeenCalled();
+    const commentsTab = renderer!.root.findAllByType(Pressable).find(node => node.props.accessibilityRole === 'tab' && node.findAllByProps({ children: 'Comments' }).length > 0)!;
+    await act(async () => { commentsTab.props.onPress(); });
+    expect(getMyComments).toHaveBeenCalledWith({ page: 1, limit: 20 });
+    expect(getMyPosts).toHaveBeenCalledTimes(1);
+    expect(getUserComments).not.toHaveBeenCalled();
+    const list = renderer!.root.findAllByType(FlatList).find(node => node.props.data.some((item: { id?: string }) => item.id === 'reply'))!;
+    const cards = list.findAllByType('CommentItem' as never);
+    expect(cards[0].props).toMatchObject({ comment: parent, threadPosition: 'parent' });
+    expect(cards[1].props).toMatchObject({ comment: { ...comment, user_avatar: '/mine' }, ancestors: [parent], showReplyContext: true });
+    const more = renderer!.root.findAllByType(Pressable).find(node => node.findAllByProps({ children: 'Load more comments' }).length > 0)!;
+    await act(async () => { more.props.onPress(); });
+    expect(getMyComments).toHaveBeenLastCalledWith({ page: 2, limit: 20 });
+    expect(list.props.data.map((item: { id: string }) => item.id)).toEqual(['reply', 'direct']);
+    expect(list.findAllByType('EmbeddedPost' as never)).toHaveLength(1);
+    await act(() => { commentsTab.props.onPress(); });
+    expect(renderer!.root.findAllByProps({ children: 'Comments & replies' })).toHaveLength(0);
+    await act(() => { renderer!.unmount(); });
+});
+
+it('allows retrying an invalid own-comments response', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    jest.mocked(getMyPosts).mockResolvedValue(response());
+    jest.mocked(getMyComments)
+        .mockResolvedValueOnce({ comments: [], total_count: 0 })
+        .mockResolvedValueOnce({ comments: [{ id: 'my-comment' }], total_count: 1, has_more: false });
     let renderer: ReactTestRenderer.ReactTestRenderer;
     await act(async () => { renderer = ReactTestRenderer.create(<ProfilePostsPager isSelf userId="me" />); });
     const commentsTab = renderer!.root.findAllByType(Pressable).find(node => node.props.accessibilityRole === 'tab' && node.findAllByProps({ children: 'Comments' }).length > 0)!;
     await act(async () => { commentsTab.props.onPress(); });
-    expect(renderer!.root.findAllByProps({ children: 'Comment Author' }).length).toBeGreaterThan(0);
-    await act(() => { commentsTab.props.onPress(); });
-    const repliesOption = renderer!.root.findAllByType(Pressable).find(node => node.findAllByProps({ children: 'Comments & replies' }).length > 0)!;
-    await act(async () => { repliesOption.props.onPress(); });
-    expect(renderer!.root.findAllByProps({ children: 'Reply Author' }).length).toBeGreaterThan(0);
+    const retry = renderer!.root.findAllByType(Pressable).find(node => node.findAllByProps({ children: 'Try again' }).length > 0)!;
+    await act(async () => { retry.props.onPress(); });
+    expect(getMyComments).toHaveBeenLastCalledWith({ page: 1, limit: 20 });
+    expect(renderer!.root.findAllByType('CommentItem' as never)[0].props.comment.id).toBe('my-comment');
     await act(() => { renderer!.unmount(); });
 });
 

@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
-import { Dimensions, Image, StyleSheet } from 'react-native';
+import { Dimensions, Image, StyleSheet, TouchableOpacity } from 'react-native';
 import { Sidebar } from '../components/sidebar/Sidebar';
 import { HomeScreen } from '../screens/HomeScreen';
 
@@ -148,4 +148,65 @@ it('swipes between timeline tabs and opens the sidebar beyond the rightmost tab'
     });
     expect(onOpenSidebar).toHaveBeenCalledTimes(1);
     await act(() => { renderer!.unmount(); });
+});
+
+it('moves the timeline indicator with the pager on swipes and taps', async () => {
+    const width = Dimensions.get('window').width;
+    const props = { onOpenSidebar: jest.fn(), sidebarOffset: { value: width } as any, onNavigationBarVisibilityChange: jest.fn() };
+    let renderer: ReactTestRenderer.ReactTestRenderer;
+    await act(() => { renderer = ReactTestRenderer.create(<HomeScreen {...props} />); });
+    const tabs = renderer!.root.findAllByType(TouchableOpacity).filter(node => node.props.accessibilityRole === 'tab');
+    await act(() => {
+        tabs[0].props.onLayout({ nativeEvent: { layout: { x: 100, width: 90 } } });
+        tabs[1].props.onLayout({ nativeEvent: { layout: { x: 190, width: 70 } } });
+    });
+    const indicator = () => StyleSheet.flatten(renderer!.root.findByProps({ testID: 'timeline-tab-indicator' }).props.style);
+    expect(indicator()).toMatchObject({ opacity: 1, width: 70, transform: [{ translateX: 190 }] });
+
+    const gesture = renderer!.root.findByType('GestureDetector' as any).props.gesture;
+    await act(() => {
+        gesture.onBeginValue();
+        gesture.onChangeValue({ translationX: width * 0.5 });
+        renderer!.update(<HomeScreen {...props} />);
+    });
+    expect(indicator()).toMatchObject({ width: 80, transform: [{ translateX: 145 }] });
+    await act(() => {
+        gesture.onEndValue({ velocityX: 0 });
+        renderer!.update(<HomeScreen {...props} />);
+    });
+    expect(indicator()).toMatchObject({ width: 70, transform: [{ translateX: 190 }] });
+    await act(() => { tabs[0].props.onPress(); });
+    expect(indicator()).toMatchObject({ width: 90, transform: [{ translateX: 100 }] });
+    await act(() => {
+        gesture.onBeginValue();
+        gesture.onChangeValue({ translationX: width * 0.5 });
+        renderer!.update(<HomeScreen {...props} />);
+    });
+    expect(indicator()).toMatchObject({ width: 90, transform: [{ translateX: 100 }] });
+    await act(() => {
+        gesture.onEndValue({ velocityX: 0 });
+        tabs[0].props.onLayout({ nativeEvent: { layout: { x: 80, width: 110 } } });
+    });
+    expect(indicator()).toMatchObject({ width: 110, transform: [{ translateX: 80 }] });
+    await act(() => { renderer!.unmount(); });
+});
+
+it('keeps the active timeline tab aligned after the window width changes', async () => {
+    const dimensions = jest.spyOn(require('react-native'), 'useWindowDimensions');
+    dimensions.mockReturnValue({ width: 400, height: 800, scale: 1, fontScale: 1 });
+    const props = { onOpenSidebar: jest.fn(), sidebarOffset: { value: 400 } as any, onNavigationBarVisibilityChange: jest.fn() };
+    let renderer: ReactTestRenderer.ReactTestRenderer;
+    await act(() => { renderer = ReactTestRenderer.create(<HomeScreen {...props} />); });
+    const tabs = renderer!.root.findAllByType(TouchableOpacity).filter(node => node.props.accessibilityRole === 'tab');
+    await act(() => {
+        tabs[0].props.onLayout({ nativeEvent: { layout: { x: 100, width: 90 } } });
+        tabs[1].props.onLayout({ nativeEvent: { layout: { x: 190, width: 70 } } });
+    });
+    dimensions.mockReturnValue({ width: 600, height: 800, scale: 1, fontScale: 1 });
+    await act(() => { renderer!.update(<HomeScreen {...props} />); });
+    await act(() => { renderer!.update(<HomeScreen {...props} />); });
+    const indicator = StyleSheet.flatten(renderer!.root.findByProps({ testID: 'timeline-tab-indicator' }).props.style);
+    expect(indicator).toMatchObject({ width: 70, transform: [{ translateX: 190 }] });
+    await act(() => { renderer!.unmount(); });
+    dimensions.mockRestore();
 });

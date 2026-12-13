@@ -2,47 +2,29 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions, NativeScrollEvent, NativeSyntheticEvent, ListRenderItemInfo } from 'react-native';
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import { getMyPosts, getUserComments, getUserPosts } from '../../services/api/user/currentUser';
+import { getMyComments, getMyPosts, getUserComments, getUserPosts } from '../../services/api/user/currentUser';
 import { usePStore } from '../../services/storage/store/postStore';
 import PostComponent from '../posts/postComp';
 import ProfileCommentThread, { ProfileThreadComment } from './ProfileCommentThread';
 import { useTheme } from '../../theme/useTheme';
 import { ThemeColors } from '../../theme/colors';
-import { useNavigation } from '@react-navigation/native';
-import { openUserProfile } from '../../utils/profileNavigation';
-import { getAuthorDisplayName } from '../../utils/authorName';
+import { usePagerTabIndicator } from '../../hooks/usePagerTabIndicator';
 
 type PageKey = 'posts' | 'media' | 'comments';
-type ProfileMode = 'posts' | 'media' | 'images' | 'videos' | 'comments' | 'replies';
+type ProfileMode = 'posts' | 'media' | 'images' | 'videos';
+type ProfileFeedMode = ProfileMode | 'comments' | 'replies';
 type MenuOption = { value: string; label: string };
-
-type IncludedComment = {
-    id?: string | number;
-    content?: string;
-    text?: string;
-    body?: string;
-    comment?: string;
-    username?: string;
-    display_name?: string | null;
-    user?: { id?: string | number; user_id?: string | number; username?: string; display_name?: string | null };
-    user_id?: string | number;
-    created_at?: string;
-    blocks?: Array<{ content?: string }>;
-    replies?: IncludedComment[];
-};
 
 type ProfilePost = {
     id: string | number;
     user_id?: string;
     user_avatar?: string | null;
-    comments?: IncludedComment[];
-    post_comments?: IncludedComment[];
 };
 
 const TypedPostComponent = PostComponent as React.ComponentType<{ postId: string | number }>;
 
 const PAGE_KEYS: PageKey[] = ['posts', 'media', 'comments'];
-const FEED_KEYS: Record<ProfileMode, string> = {
+const FEED_KEYS: Record<ProfileFeedMode, string> = {
     posts: 'profileAll',
     media: 'profileMedia',
     images: 'profileImages',
@@ -51,19 +33,14 @@ const FEED_KEYS: Record<ProfileMode, string> = {
     replies: 'profileReplies',
 };
 const profileFeedOwners = new Map<string, number>();
-const getProfileFeedKey = (isSelf: boolean, userId: string | undefined, mode: ProfileMode) =>
+const getProfileFeedKey = (isSelf: boolean, userId: string | undefined, mode: ProfileFeedMode) =>
     isSelf ? FEED_KEYS[mode] : `profile:${encodeURIComponent(userId ?? '')}:${FEED_KEYS[mode]}`;
 const EMPTY_PAGINATION = { page: 1, hasNext: false, totalPosts: 0 };
 const EMPTY_FEED_IDS: Array<string | number> = [];
-const EMPTY_INCLUDED_POSTS: Record<string, ProfilePost> = {};
 const MEDIA_OPTIONS: MenuOption[] = [
     { value: 'media', label: 'All media' },
     { value: 'images', label: 'Images' },
     { value: 'videos', label: 'Videos' },
-];
-const COMMENT_OPTIONS: MenuOption[] = [
-    { value: 'comments', label: 'Comments' },
-    { value: 'replies', label: 'Comments & replies' },
 ];
 
 function getRequestOptions(mode: ProfileMode) {
@@ -74,26 +51,14 @@ function getRequestOptions(mode: ProfileMode) {
             return { hasMedia: true, mediaType: 'image' };
         case 'videos':
             return { hasMedia: true, mediaType: 'video' };
-        case 'comments':
-            return { includeComments: true, commentsLimit: 5 };
-        case 'replies':
-            return { includeReplies: true, commentsLimit: 5, repliesLimit: 3 };
         default:
             return {};
     }
 }
 
-function getCommentText(comment: IncludedComment) {
-    if (comment.content || comment.text || comment.body || comment.comment) {
-        return comment.content || comment.text || comment.body || comment.comment;
-    }
-    return comment.blocks?.map(block => block.content).filter(Boolean).join(' ') || '';
-}
-
 function getEmptyMessage(mode: ProfileMode, isSelf: boolean) {
     if (mode === 'posts') return isSelf ? 'You haven’t shared any posts yet.' : 'No posts to show yet.';
-    if (mode === 'media' || mode === 'images' || mode === 'videos') return 'No media to show yet.';
-    return 'No comments to show yet.';
+    return 'No media to show yet.';
 }
 
 function withCachedAvatars<T extends { avatar_url?: string | null; posts: ProfilePost[] }>(response: T): T {
@@ -111,36 +76,9 @@ function withCachedAvatars<T extends { avatar_url?: string | null; posts: Profil
     };
 }
 
-function CommentActivity({ comments, includeReplies, styles }: {
-    comments: IncludedComment[];
-    includeReplies: boolean;
-    styles: ReturnType<typeof createStyles>;
-}) {
-    const navigation = useNavigation();
-    if (comments.length === 0) {
-        return <Text style={styles.noComments}>No comments on this post</Text>;
-    }
-
-    return (
-        <View style={styles.comments}>
-            {comments.map((comment, index) => (
-                <View key={comment.id ?? `${comment.created_at ?? 'comment'}-${index}`} style={styles.comment}>
-                    <Text onPress={() => openUserProfile(navigation, comment.user?.id ?? comment.user?.user_id ?? comment.user_id)} style={styles.commentAuthor}>{getAuthorDisplayName(comment, 'Comment')}</Text>
-                    <Text style={styles.commentText}>{getCommentText(comment)}</Text>
-                    {includeReplies && comment.replies?.map((reply, replyIndex) => (
-                        <View key={reply.id ?? `${reply.created_at ?? 'reply'}-${replyIndex}`} style={styles.reply}>
-                            <Text onPress={() => openUserProfile(navigation, reply.user?.id ?? reply.user?.user_id ?? reply.user_id)} style={styles.commentAuthor}>{getAuthorDisplayName(reply, 'Reply')}</Text>
-                            <Text style={styles.commentText}>{getCommentText(reply)}</Text>
-                        </View>
-                    ))}
-                </View>
-            ))}
-        </View>
-    );
-}
-
-function OtherProfileComments({ userId, profileAvatar, active, colors, styles }: {
-    userId: string;
+function ProfileComments({ isSelf, userId, profileAvatar, active, colors, styles }: {
+    isSelf: boolean;
+    userId?: string;
     profileAvatar?: string | null;
     active: boolean;
     colors: ThemeColors;
@@ -164,7 +102,7 @@ function OtherProfileComments({ userId, profileAvatar, active, colors, styles }:
             inFlight.current = null;
             started.current = false;
         };
-    }, [userId]);
+    }, [isSelf, userId]);
 
     const loadPage = useCallback(async (reset = false) => {
         if (inFlight.current) {return;}
@@ -176,7 +114,14 @@ function OtherProfileComments({ userId, profileAvatar, active, colors, styles }:
         setLoading(true);
         setError(false);
         try {
-            const response = await getUserComments(userId, { page, limit: 20 });
+            let response: { comments: ProfileThreadComment[]; has_more: boolean };
+            if (isSelf) {
+                response = await getMyComments({ page, limit: 20 });
+            } else if (userId) {
+                response = await getUserComments(userId, { page, limit: 20 });
+            } else {
+                throw new Error('Cannot load comments without a user ID.');
+            }
             if (!isCurrent()) {return;}
             if (!Array.isArray(response?.comments) || typeof response.has_more !== 'boolean'
                 || response.comments.some((comment: ProfileThreadComment) => comment?.id == null)) {
@@ -195,7 +140,7 @@ function OtherProfileComments({ userId, profileAvatar, active, colors, styles }:
             if (inFlight.current === request) {inFlight.current = null;}
             if (isCurrent()) {setLoading(false);}
         }
-    }, [userId]);
+    }, [isSelf, userId]);
 
     useEffect(() => {
         if (!active || started.current) {return;}
@@ -265,7 +210,6 @@ function ProfileFeedPage({ mode, active, isSelf, userId, colors, styles }: {
     const clearFeed = usePStore(state => state.clearFeed);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const [includedPostsByFeed, setIncludedPostsByFeed] = useState<Record<string, Record<string, ProfilePost>>>({});
     const inFlightModes = useRef(new Map<string, symbol>());
     const activeFeedRef = useRef(feedKey);
     activeFeedRef.current = feedKey;
@@ -301,7 +245,6 @@ function ProfileFeedPage({ mode, active, isSelf, userId, colors, styles }: {
         setError(null);
         if (reset) {
             clearFeed(feedKey);
-            setIncludedPostsByFeed(current => ({ ...current, [feedKey]: {} }));
         }
 
         try {
@@ -323,14 +266,6 @@ function ProfileFeedPage({ mode, active, isSelf, userId, colors, styles }: {
             if (reset) {
                 setFreshFeeds(current => new Set(current).add(feedKey));
             }
-            const responsePosts = response.posts as ProfilePost[];
-            setIncludedPostsByFeed(current => ({
-                ...current,
-                [feedKey]: {
-                    ...(reset ? {} : current[feedKey]),
-                    ...Object.fromEntries(responsePosts.map(post => [String(post.id), post])),
-                },
-            }));
         } catch (fetchError) {
             if (!isCurrent()) return;
             loadedFeeds.current.delete(feedKey);
@@ -368,18 +303,9 @@ function ProfileFeedPage({ mode, active, isSelf, userId, colors, styles }: {
         fetchPage();
     }, [fetchPage, loading, pagination.hasNext]);
 
-    const renderItem = useCallback(({ item: postId }: ListRenderItemInfo<number | string>) => {
-        const post = (includedPostsByFeed[feedKey] || EMPTY_INCLUDED_POSTS)[String(postId)];
-        if (mode !== 'comments' && mode !== 'replies') return <TypedPostComponent postId={postId} />;
-
-        const comments = post?.comments ?? post?.post_comments ?? [];
-        return (
-            <View>
-                <TypedPostComponent postId={postId} />
-                <CommentActivity comments={comments} includeReplies={mode === 'replies'} styles={styles} />
-            </View>
-        );
-    }, [feedKey, includedPostsByFeed, mode, styles]);
+    const renderItem = useCallback(({ item: postId }: ListRenderItemInfo<number | string>) => (
+        <TypedPostComponent postId={postId} />
+    ), []);
 
     const renderEmpty = useCallback(() => {
         if (!available) return <Text style={[styles.emptyState, styles.stateText]}>This content isn’t available on other profiles yet.</Text>;
@@ -504,8 +430,12 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
         borderBottomWidth: 2,
         borderBottomColor: 'transparent',
     },
-    topTabSelected: {
-        borderBottomColor: colors.accent,
+    topTabIndicator: {
+        position: 'absolute',
+        bottom: 0,
+        left: 0,
+        height: 2,
+        backgroundColor: colors.accent,
     },
     topTabText: {
         color: colors.textSecondary,
@@ -539,39 +469,6 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
     },
-    comments: {
-        paddingHorizontal: 14,
-        paddingBottom: 12,
-        backgroundColor: colors.surface,
-    },
-    comment: {
-        paddingVertical: 10,
-        borderTopWidth: StyleSheet.hairlineWidth,
-        borderTopColor: colors.divider,
-    },
-    reply: {
-        marginTop: 8,
-        marginLeft: 18,
-        paddingLeft: 10,
-        borderLeftWidth: 2,
-        borderLeftColor: colors.divider,
-    },
-    commentAuthor: {
-        color: colors.text,
-        fontSize: 13,
-        fontWeight: '600',
-    },
-    commentText: {
-        color: colors.textSecondary,
-        fontSize: 14,
-        marginTop: 3,
-    },
-    noComments: {
-        color: colors.textSecondary,
-        fontSize: 13,
-        paddingHorizontal: 14,
-        paddingBottom: 12,
-    },
 });
 
 const ProfilePostsPager: React.FC<{ isSelf: boolean; userId?: string; profileAvatar?: string | null }> = ({ isSelf, userId, profileAvatar }) => {
@@ -579,10 +476,12 @@ const ProfilePostsPager: React.FC<{ isSelf: boolean; userId?: string; profileAva
     const colors = useTheme();
     const styles = useMemo(() => createStyles(colors), [colors]);
     const [activeIndex, setActiveIndex] = useState(0);
+    const activeIndexRef = useRef(activeIndex);
+    activeIndexRef.current = activeIndex;
     const [mediaMode, setMediaMode] = useState<ProfileMode>('media');
-    const [commentsMode, setCommentsMode] = useState<ProfileMode>('comments');
     const [openMenu, setOpenMenu] = useState<PageKey | null>(null);
     const pagerX = useSharedValue(0);
+    const { onTabLayout, indicatorStyle } = usePagerTabIndicator(pagerX, width, PAGE_KEYS.length);
     const startX = useSharedValue(0);
 
     useEffect(() => {
@@ -597,7 +496,7 @@ const ProfilePostsPager: React.FC<{ isSelf: boolean; userId?: string; profileAva
             }
             profileFeedOwners.delete(ownerKey);
             Object.keys(FEED_KEYS).forEach(mode => {
-                usePStore.getState().clearFeed(getProfileFeedKey(isSelf, userId, mode as ProfileMode));
+                usePStore.getState().clearFeed(getProfileFeedKey(isSelf, userId, mode as ProfileFeedMode));
             });
         };
     }, [isSelf, userId]);
@@ -635,8 +534,8 @@ const ProfilePostsPager: React.FC<{ isSelf: boolean; userId?: string; profileAva
     }));
 
     useEffect(() => {
-        pagerX.value = withTiming(-activeIndex * width);
-    }, [activeIndex, pagerX, width]);
+        pagerX.value = -activeIndexRef.current * width;
+    }, [pagerX, width]);
 
     const renderMenu = (page: PageKey, selected: ProfileMode, options: MenuOption[], onSelect: (mode: ProfileMode) => void) => (
         <View style={styles.dropdownMenu}>
@@ -660,8 +559,6 @@ const ProfilePostsPager: React.FC<{ isSelf: boolean; userId?: string; profileAva
     );
 
     const mediaOptions = MEDIA_OPTIONS;
-    const commentsOptions = COMMENT_OPTIONS;
-
     return (
         <View style={styles.pager}>
             <View style={styles.topTabs} accessibilityRole="tablist">
@@ -676,34 +573,33 @@ const ProfilePostsPager: React.FC<{ isSelf: boolean; userId?: string; profileAva
                                 return;
                             }
 
-                            if (page === 'media' || page === 'comments') {
+                            if (page === 'media') {
                                 setOpenMenu(current => current === page ? null : page);
                             } else {
                                 setOpenMenu(null);
                             }
                         }}
-                        style={[styles.topTab, activeIndex === index && styles.topTabSelected]}
+                        style={styles.topTab}
+                        onLayout={event => onTabLayout(index, event)}
                     >
                         <Text style={[styles.topTabText, activeIndex === index && styles.topTabTextSelected]}>
                             {TAB_TITLES[page]}
                         </Text>
                     </Pressable>
                 ))}
+                <Animated.View pointerEvents="none" testID="profile-tab-indicator" style={[styles.topTabIndicator, indicatorStyle]} />
                 {openMenu === 'media' && renderMenu('media', mediaMode, mediaOptions, setMediaMode)}
-                {openMenu === 'comments' && renderMenu('comments', commentsMode, commentsOptions, setCommentsMode)}
             </View>
             <GestureDetector gesture={pan}>
                 <Animated.View style={[styles.pagerRow, { width: width * PAGE_KEYS.length }, animatedPagerStyle]}>
                     {PAGE_KEYS.map((page, index) => {
-                        const mode: ProfileMode = page === 'posts' ? 'posts' : page === 'media' ? mediaMode : commentsMode;
-
                         return (
                             <View key={page} style={[styles.page, { width }]}>
-                                {!isSelf && userId && mode === 'comments' ? (
-                                    <OtherProfileComments key={userId} userId={userId} profileAvatar={profileAvatar} active={activeIndex === index} colors={colors} styles={styles} />
+                                {page === 'comments' ? (
+                                    <ProfileComments key={`${isSelf ? 'self' : 'other'}:${userId ?? ''}`} isSelf={isSelf} userId={userId} profileAvatar={profileAvatar} active={activeIndex === index} colors={colors} styles={styles} />
                                 ) : (
                                     <ProfileFeedPage
-                                        mode={mode}
+                                        mode={page === 'posts' ? 'posts' : mediaMode}
                                         active={activeIndex === index}
                                         isSelf={isSelf}
                                         userId={userId}

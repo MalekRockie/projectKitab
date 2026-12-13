@@ -1,5 +1,5 @@
-import React, { useMemo, useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Image, Pressable, Dimensions, StatusBar } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { View, Text, TouchableOpacity, StyleSheet, Image, Pressable, useWindowDimensions, StatusBar } from 'react-native';
 import { TimelineScreen } from './TimelineScreen';
 import Animated, { SharedValue, useAnimatedStyle, useSharedValue, withTiming, runOnJS } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -7,6 +7,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { useTheme } from '../theme/useTheme';
 import { ThemeColors, darkColors } from '../theme/colors';
 import { updateNavigationBarScroll } from '../components/common/BottomNavigationBar';
+import { usePagerTabIndicator } from '../hooks/usePagerTabIndicator';
 
 const routes = [
     { key: 'following', title: 'Following' },
@@ -31,9 +32,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenSidebar, sidebarOf
     const styles = useMemo(() => createStyles(colors), [colors]);
     const isDark = colors === darkColors;
 
-    const windowWidth = Dimensions.get('window').width;
+    const { width: windowWidth } = useWindowDimensions();
 
     const [tabIndex, setTabIndex] = useState(1);
+    const activeTabIndex = useRef(tabIndex);
+    activeTabIndex.current = tabIndex;
     const [isStatusBarHidden, setIsStatusBarHidden] = useState(false);
     const activeFeedKey = useRef(routes[tabIndex].key);
     const lastScrollY = useRef<number | null>(null);
@@ -45,8 +48,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenSidebar, sidebarOf
     const chromeCollapse = useSharedValue(0);
 
     const pagerX = useSharedValue(-tabIndex * windowWidth);
+    const { onTabLayout, indicatorStyle } = usePagerTabIndicator(pagerX, windowWidth, routes.length);
     const startX = useSharedValue(0);
     const maxPagerOffset = -(routes.length - 1) * windowWidth;
+
+    useEffect(() => {
+        pagerX.value = -activeTabIndex.current * windowWidth;
+    }, [pagerX, windowWidth]);
 
     const toggleSidebar = () => onOpenSidebar();
 
@@ -215,14 +223,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenSidebar, sidebarOf
                     {routes.map((tab, index) => (
                         <TouchableOpacity
                             key={tab.key}
-                            style={[styles.tab, tabIndex === index && styles.selectedTab]}
+                            style={styles.tab}
                             onPress={() => goToTab(index)}
+                            onLayout={event => onTabLayout(index, event)}
+                            accessibilityRole="tab"
+                            accessibilityState={{ selected: tabIndex === index }}
                         >
                             <Text style={[styles.tabText, tabIndex === index && styles.selectedTabText]}>
                                 {tab.title}
                             </Text>
                         </TouchableOpacity>
                     ))}
+                    <Animated.View pointerEvents="none" testID="timeline-tab-indicator" style={[styles.tabIndicator, indicatorStyle]} />
                 </Animated.View>
             </Animated.View>
 
@@ -281,12 +293,15 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
         padding: 10,
         paddingBottom: 8,
         paddingTop: 8,
-    },
-    selectedTab: {
         borderBottomWidth: 2,
-        // Replaced hardcoded '#00e5ffff' with theme text color.
-        // If you add a 'primary' brand color to your theme later, use that here!
-        borderBottomColor: colors.text,
+        borderBottomColor: 'transparent',
+    },
+    tabIndicator: {
+        position: 'absolute',
+        bottom: 0,
+        left: 0,
+        height: 2,
+        backgroundColor: colors.text,
     },
     tabText: {
         color: colors.textSecondary,

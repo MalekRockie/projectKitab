@@ -84,6 +84,13 @@ export async function getUserPosts(userId, options = {}) {
     return applyProfileAvatar(response.data);
 }
 
+/** @param {{ page?: number, limit?: number }} [options] */
+export async function getMyComments(options = {}) {
+    const { page = 1, limit = 20 } = options;
+    const response = await api.get('/api/p/v1/users/me/posts', { params: { type: 'comments', page, limit } });
+    return response.data;
+}
+
 /** @param {string} userId @param {{ page?: number, limit?: number }} [options] */
 export async function getUserComments(userId, options = {}) {
     const { page = 1, limit = 20 } = options;
