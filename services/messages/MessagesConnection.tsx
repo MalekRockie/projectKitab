@@ -6,7 +6,7 @@ import { createMessageSendEvent } from './messageMapping';
 import { SocketStatus, useMessagesSocket } from './useMessagesSocket';
 
 type IncomingMessage = ConversationMessage | CircleChannelMessage;
-export type SocketSend = { id: string; destination: { conversation_id: string } | { channel_id: string }; body: string; replyToId?: string };
+export type SocketSend = { id: string; destination: { conversation_id: string } | { channel_id: string }; body: string; replyToId?: string; mediaIds?: string[]; clientMsgId?: string };
 type Listener = {
     onMessage: (message: IncomingMessage, acknowledgedId?: string) => void;
     onFailed: (items: SocketSend[]) => void;
@@ -57,8 +57,9 @@ export function MessagesConnectionProvider({ children }: { children: React.React
         const destinationMatches = pending && ('channel_id' in incoming
             ? 'channel_id' in pending.destination && pending.destination.channel_id === incoming.channel_id
             : 'conversation_id' in pending.destination && pending.destination.conversation_id === incoming.conversation_id);
-        const acknowledged = Boolean(currentUserId) && senderId === currentUserId && destinationMatches && pending.body === incoming.content
-            && (pending.replyToId ?? null) === (incoming.reply_to_message_id ?? null) ? pending : undefined;
+        const acknowledged = Boolean(currentUserId) && senderId === currentUserId && destinationMatches && (incoming.client_msg_id && pending.clientMsgId
+                ? incoming.client_msg_id === pending.clientMsgId
+                : pending.body === incoming.content && (pending.replyToId ?? null) === (incoming.reply_to_message_id ?? null)) ? pending : undefined;
         if (acknowledged) {
             if (timer.current) clearTimeout(timer.current);
             timer.current = null;
@@ -80,7 +81,7 @@ export function MessagesConnectionProvider({ children }: { children: React.React
             return;
         }
         try {
-            socket.send(JSON.stringify(createMessageSendEvent(next.destination, next.body, next.replyToId)));
+            socket.send(JSON.stringify(createMessageSendEvent(next.destination, next.body, next.replyToId, next.mediaIds, next.clientMsgId)));
             timer.current = setTimeout(() => {
                 console.warn('Timed out waiting for message acknowledgment');
                 failQueue();

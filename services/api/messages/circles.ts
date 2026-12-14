@@ -47,6 +47,8 @@ export type CircleChannelMessage = {
     };
     content: string;
     reply_to_message_id?: string | null;
+    media_ids?: string[];
+    client_msg_id?: string;
     is_deleted: boolean;
     is_edited: boolean;
     is_pinned: boolean;

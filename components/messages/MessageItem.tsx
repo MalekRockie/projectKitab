@@ -8,6 +8,7 @@ import { ThemeColors } from '../../theme/colors';
 import { Message } from '../../services/messages/messageMapping';
 import { AVATAR_TINTS } from './Avatar';
 import UserAvatar from '../common/UserAvatar';
+import MessageMedia from './MessageMedia';
 
 function MessageItem({ message, onPressAvatar, onReply, onSwipeReply, replyTo, grouped = false }: { grouped?: boolean; message: Message; onPressAvatar?: (message: Message) => void; onReply?: (message: Message) => void; onSwipeReply?: (message: Message) => void; replyTo?: Message }) {
     const colors = useTheme();
@@ -75,7 +76,8 @@ function MessageItem({ message, onPressAvatar, onReply, onSwipeReply, replyTo, g
                                     <Text style={styles.time}>{message.time}</Text>
                                 </View>
                             )}
-                            <Text style={styles.text}>{message.body}</Text>
+                            {message.body ? <Text style={styles.text}>{message.body}</Text> : null}
+                            {message.media?.length ? <MessageMedia media={message.media} maxWidth={Math.min(280, width - 110)} /> : null}
                         </View>
                         {message.deliveryStatus === 'failed' ? <Text style={styles.failed}>Failed</Text> : null}
                     </Pressable>

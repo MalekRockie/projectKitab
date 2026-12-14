@@ -40,6 +40,8 @@ type ChatViewProps = {
     loadingOlderMessages?: boolean;
     olderMessagesError?: string | null;
     onLoadOlderMessages?: () => void;
+    onRetryMessage?: (message: Message) => void;
+    onDiscardMessage?: (message: Message) => void;
     emptyTitle: string;
     emptyCopy: string;
     composer: Omit<ComposerProps, 'wide'>;
@@ -48,7 +50,7 @@ type ChatViewProps = {
 export default function ChatView({
     wide, listRef, listKey, messages, title, subtitle, leading, onBack, backLabel = 'Back to direct messages', onOpenChannels, onPressAvatar, onReply, reportContextId, onNavigationBarVisibilityChange,
     loading = false, error = null, onRetry, emptyTitle, emptyCopy, composer,
-    hasOlderMessages = false, loadingOlderMessages = false, olderMessagesError, onLoadOlderMessages,
+    hasOlderMessages = false, loadingOlderMessages = false, olderMessagesError, onLoadOlderMessages, onRetryMessage, onDiscardMessage,
 }: ChatViewProps) {
     const colors = useTheme();
     const historyScrollArmed = useRef(false);
@@ -78,7 +80,7 @@ export default function ChatView({
     const groupedIds = useMemo(() => getGroupedMessageIds(messages), [messages]);
     const openActions = useCallback((message: Message) => setSelected({ listKey, message }), [listKey]);
     const renderMessage = useCallback(({ item }: { item: Message }) => (
-        <MessageItem message={item} grouped={groupedIds.has(item.id)} onPressAvatar={onPressAvatar} onReply={item.deliveryStatus ? undefined : openActions} onSwipeReply={item.deliveryStatus ? undefined : handleSwipeReply} replyTo={item.replyToMessageId ? messagesById.get(item.replyToMessageId) : undefined} />
+        <MessageItem message={item} grouped={groupedIds.has(item.id)} onPressAvatar={onPressAvatar} onReply={item.deliveryStatus === 'sending' || (item.deliveryStatus === 'failed' && !onRetryMessage) ? undefined : openActions} onSwipeReply={item.deliveryStatus ? undefined : handleSwipeReply} replyTo={item.replyToMessageId ? messagesById.get(item.replyToMessageId) : undefined} />
     ), [groupedIds, handleSwipeReply, messagesById, onPressAvatar, openActions]);
     const handleEndReached = useCallback(() => {
         if (historyScrollArmed.current && hasOlderMessages && !loadingOlderMessages) {
@@ -161,7 +163,10 @@ export default function ChatView({
                 {(dismiss: (afterClose?: () => void) => void) => (
                     <SheetActionList
                         dismiss={dismiss}
-                        actions={[
+                        actions={selectedMessage?.deliveryStatus === 'failed' ? [
+                            { label: 'Retry sending', icon: 'refresh', onPress: () => selectedMessage && onRetryMessage?.(selectedMessage) },
+                            { label: 'Discard message', icon: 'delete', destructive: true, onPress: () => selectedMessage && onDiscardMessage?.(selectedMessage) },
+                        ] : [
                             {
                                 label: 'Reply',
                                 icon: 'reply',

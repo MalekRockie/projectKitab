@@ -5,6 +5,8 @@ import { useTheme } from '../../theme/useTheme';
 import { ThemeColors } from '../../theme/colors';
 import { SocketStatus } from '../../services/messages/useMessagesSocket';
 import { Message } from '../../services/messages/messageMapping';
+import { PendingAttachment } from '../../services/api/media';
+import AttachmentPreviewStrip from './AttachmentPreviewStrip';
 
 export type ComposerProps = {
     wide: boolean;
@@ -17,14 +19,19 @@ export type ComposerProps = {
     replyTo?: Message | null;
     onCancelReply?: () => void;
     inputRef?: React.Ref<TextInput>;
+    attachments?: PendingAttachment[];
+    maxAttachments?: number;
+    onAttach?: () => void;
+    onRemoveAttachment?: (id: string) => void;
 };
 
-export default function Composer({ wide, value, onChangeText, onSend, placeholder, disabled = false, connection, replyTo, onCancelReply, inputRef }: ComposerProps) {
+export default function Composer({ wide, value, onChangeText, onSend, placeholder, disabled = false, connection, replyTo, onCancelReply, inputRef, attachments = [], maxAttachments = 4, onAttach, onRemoveAttachment }: ComposerProps) {
     const colors = useTheme();
     const styles = useMemo(() => createStyles(colors, wide), [colors, wide]);
     const connected = !connection || connection.status === 'connected';
     const blocked = disabled || !connected;
-    const sendDisabled = blocked || !value.trim();
+    const sendDisabled = blocked || (!value.trim() && attachments.length === 0);
+    const attachDisabled = blocked || attachments.length >= maxAttachments;
 
     return (
         <View>
@@ -49,7 +56,13 @@ export default function Composer({ wide, value, onChangeText, onSend, placeholde
                     </Pressable>
                 </View>
             ) : null}
+            <AttachmentPreviewStrip attachments={attachments} onRemove={id => onRemoveAttachment?.(id)} wide={wide} />
             <View style={styles.wrap}>
+                {onAttach ? (
+                    <Pressable onPress={onAttach} disabled={attachDisabled} style={[styles.attachButton, attachDisabled && styles.sendButtonDisabled]} accessibilityRole="button" accessibilityLabel="Attach media">
+                        <Icon name="add-photo-alternate" size={22} color={colors.textSecondary} />
+                    </Pressable>
+                ) : null}
                 <TextInput
                     ref={inputRef}
                     value={value}
@@ -79,6 +92,7 @@ const createStyles = (colors: ThemeColors, wide: boolean) => StyleSheet.create({
     noticeText: { color: colors.textSecondary, fontSize: 12 },
     retryText: { color: colors.accent, fontSize: 13, fontWeight: '700' },
     input: { flex: 1, minWidth: 0, color: colors.text, fontSize: 14, paddingVertical: 10 },
+    attachButton: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
     sendButton: { width: 34, height: 34, borderRadius: 10, backgroundColor: '#2B776A', alignItems: 'center', justifyContent: 'center' },
     sendButtonDisabled: { opacity: 0.45 },
 });

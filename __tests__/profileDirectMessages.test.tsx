@@ -55,6 +55,7 @@ jest.mock('../services/storage/store/cUserStore', () => ({
 jest.mock('../services/api/messages/conversations', () => ({
     getConversations: jest.fn(), getConversationMessages: jest.fn(), getDirectMessages: jest.fn(), sendFirstDirectMessage: jest.fn(),
 }));
+jest.mock('../services/api/media', () => ({ pickAttachments: jest.fn(), uploadAttachments: jest.fn(), getUploadErrorMessage: jest.fn() }));
 jest.mock('../services/api/messages/circles', () => ({
     getCircles: jest.fn().mockResolvedValue([]), getCircleFolders: jest.fn().mockResolvedValue([]),
     buildCircleLayout: (circles: { id: string }[]) => circles.map(circle => ({ type: 'circle', id: circle.id })),

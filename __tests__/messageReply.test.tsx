@@ -188,6 +188,22 @@ describe('message reply interaction', () => {
     expect(renderer!.root.findByType('GestureDetector' as any).props.gesture.enabledValue).toBe(false);
   });
 
+  it('offers retry and discard on failed messages', async () => {
+    const onRetryMessage = jest.fn();
+    const onDiscardMessage = jest.fn();
+    const failed: Message = {...message, id: 'pending-1', own: true, deliveryStatus: 'failed'};
+    let renderer: ReactTestRenderer.ReactTestRenderer;
+    await act(() => {
+      renderer = ReactTestRenderer.create(
+        <ChatView wide={false} listRef={null} listKey="chat" messages={[failed]} title="Chat" subtitle="" emptyTitle="" emptyCopy="" onReply={jest.fn()} onRetryMessage={onRetryMessage} onDiscardMessage={onDiscardMessage} composer={{value: '', onChangeText: jest.fn(), onSend: jest.fn(), placeholder: 'Message'}} />,
+      );
+    });
+    await act(() => { renderer!.root.findByProps({accessibilityLabel: 'Sam: Hello. Message actions'}).props.onLongPress(); });
+    expect(renderer!.root.findAllByProps({accessibilityLabel: 'Reply'})).toHaveLength(0);
+    await act(() => { renderer!.root.findByProps({accessibilityLabel: 'Retry sending'}).props.onPress(); });
+    expect(onRetryMessage).toHaveBeenCalledWith(failed);
+  });
+
   it('dims sending messages and shows only a red failure label when sending fails', async () => {
     let renderer: ReactTestRenderer.ReactTestRenderer;
     const renderMessage = (deliveryStatus?: 'sending' | 'failed') => (

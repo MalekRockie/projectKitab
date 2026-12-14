@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+    Alert,
     FlatList,
     KeyboardAvoidingView,
     Platform,
@@ -42,7 +43,8 @@ import {
     renameCircleFolder,
     updateCircleOrder,
 } from '../services/api/messages/circles';
-import { Message, formatMessageTime, getConversationInitials, mapConversationMessage } from '../services/messages/messageMapping';
+import { PendingAttachment, getUploadErrorMessage, pickAttachments, uploadAttachments } from '../services/api/media';
+import { Message, formatMessageTime, getConversationInitials, mapConversationMessage, mapMessageMedia } from '../services/messages/messageMapping';
 import { SocketSend, useMessagesConnection } from '../services/messages/MessagesConnection';
 import { SERVERS, Server } from '../data/circles';
 import CircleChannelList from '../components/messages/CircleChannelList';
@@ -63,6 +65,7 @@ import { useCircleDrawer } from '../components/messages/useCircleDrawer';
 type DirectTarget = { userId: string; username: string; displayName?: string; requestId: string };
 type MessagesScreenProps = { onOpenSidebar: () => void; onNavigationBarVisibilityChange: (visible: boolean) => void; bottomBarVisible: boolean; route?: { params?: { directTarget?: DirectTarget } }; onBackToOrigin?: () => void };
 const ACK_TIMEOUT_MS = 15000;
+const MAX_MESSAGE_ATTACHMENTS = 4;
 const profileMessagesKey = (userId: string) => `profile:${userId}`;
 
 function newClientMessageId() {
@@ -85,6 +88,7 @@ function mapCircleChannelMessage(message: CircleChannelMessage, currentUserId: s
         senderId: message.sender.user_id,
         avatarUrl: message.sender.avatar_url,
         replyToMessageId: message.reply_to_message_id,
+        media: mapMessageMedia(message.media_ids),
     };
 }
 
@@ -142,6 +146,8 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
     const [modeChangeDirection, setModeChangeDirection] = useState<'toDirect' | 'toCircles' | null>(null);
     const [draft, setDraft] = useState('');
     const [replySelection, setReplySelection] = useState<{ chatKey: string; message: Message } | null>(null);
+    const outbox = useRef(new Map<string, { item: SocketSend; media: PendingAttachment[]; mediaIds?: string[] }>());
+    const [attachmentSelection, setAttachmentSelection] = useState<{ chatKey: string; items: PendingAttachment[] }>({ chatKey: '', items: [] });
     const conversationsRef = useRef(conversations);
     conversationsRef.current = conversations;
     const messageListRef = useRef<FlatList<Message> | null>(null);
@@ -270,6 +276,7 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
     }, [isFocused, openProfileDirect, route?.params?.directTarget]);
 
     const handleIncomingMessage = (incoming: ConversationMessage | CircleChannelMessage, acknowledgedId?: string) => {
+        if (acknowledgedId) outbox.current.delete(acknowledgedId);
         if ('channel_id' in incoming) {
             const mappedMessage = mapCircleChannelMessage(incoming, currentUserId);
             setChannelMessagesById(previous => {
@@ -538,6 +545,7 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
     const activeChatId = room?.id ?? '';
     const activeChatKey = mode === 'direct' ? `direct-${activeConversationId ?? ''}` : `circle-${activeChatId}`;
     const replyTo = replySelection?.chatKey === activeChatKey ? replySelection.message : null;
+    const attachments = attachmentSelection.chatKey === activeChatKey ? attachmentSelection.items : [];
     const activeMessages = mode === 'servers'
         ? channelMessagesById[activeChatId] ?? []
         : directMessages[activeConversationId ?? (profileTarget ? profileMessagesKey(profileTarget.userId) : '')] ?? [];
@@ -736,9 +744,77 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
         setMode('direct');
         setDirectChatOpen(false);
     };
+    const attachMedia = async () => {
+        const remaining = MAX_MESSAGE_ATTACHMENTS - attachments.length;
+        if (remaining <= 0) return;
+        const chatKey = activeChatKey;
+        try {
+            const { attachments: picked, errors } = await pickAttachments(remaining);
+            if (picked.length) {
+                setAttachmentSelection(previous => ({
+                    chatKey,
+                    items: [...(previous.chatKey === chatKey ? previous.items : []), ...picked].slice(0, MAX_MESSAGE_ATTACHMENTS),
+                }));
+            }
+            if (errors.length) Alert.alert('Some files were skipped', errors[0]);
+        } catch (error: any) {
+            Alert.alert('Could not open the library', error?.message ?? 'Try again.');
+        }
+    };
+    const removeAttachment = (id: string) => setAttachmentSelection(previous => ({ ...previous, items: previous.items.filter(item => item.id !== id) }));
+    // Media is uploaded only now, after the user taps send, so abandoned drafts never create assets.
+    // The same clientMsgId and uploaded media ids are reused on retry so the server can drop a duplicate delivery.
+    const dispatchSocketMessage = (queued: SocketSend, pickedMedia: PendingAttachment[]) => {
+        const item = { ...queued, clientMsgId: queued.clientMsgId ?? queued.id.replace(/^pending-/, '') };
+        const entry = outbox.current.get(item.id) ?? { item, media: pickedMedia, mediaIds: undefined as string[] | undefined };
+        outbox.current.set(item.id, entry);
+        if (entry.media.length === 0) {
+            sendSocketMessage(item);
+            return;
+        }
+        if (entry.mediaIds) {
+            sendSocketMessage({ ...item, mediaIds: entry.mediaIds });
+            return;
+        }
+        uploadAttachments(entry.media)
+            .then(mediaIds => {
+                entry.mediaIds = mediaIds;
+                sendSocketMessage({ ...item, mediaIds });
+            })
+            .catch(error => {
+                console.warn('Could not upload message media', getUploadErrorMessage(error));
+                markSocketMessagesFailed([item]);
+            });
+    };
+    const updateOutgoingMessage = (destination: SocketSend['destination'], id: string, change: ((message: Message) => Message) | null) => {
+        const apply = (messages: Message[] = []) => change
+            ? messages.map(message => message.id === id ? change(message) : message)
+            : messages.filter(message => message.id !== id);
+        if ('channel_id' in destination) {
+            const key = destination.channel_id;
+            setChannelMessagesById(previous => ({ ...previous, [key]: apply(previous[key]) }));
+        } else {
+            const key = destination.conversation_id;
+            setDirectMessages(previous => ({ ...previous, [key]: apply(previous[key]) }));
+        }
+    };
+    const retryMessage = (message: Message) => {
+        const entry = outbox.current.get(message.id);
+        if (!entry || message.deliveryStatus !== 'failed') return;
+        updateOutgoingMessage(entry.item.destination, message.id, current => ({ ...current, deliveryStatus: 'sending' }));
+        dispatchSocketMessage(entry.item, entry.media);
+    };
+    const discardMessage = (message: Message) => {
+        const entry = outbox.current.get(message.id);
+        if (!entry) return;
+        outbox.current.delete(message.id);
+        updateOutgoingMessage(entry.item.destination, message.id, null);
+    };
     const sendMessage = () => {
         const body = draft.trim();
-        if (!body) return;
+        const pickedMedia = attachments;
+        if (!body && pickedMedia.length === 0) return;
+        const optimisticMedia = pickedMedia.length ? pickedMedia.map(item => ({ id: item.id, url: item.uri, kind: item.kind })) : undefined;
         if (mode === 'servers') {
             if (!activeChatId || socketStatus !== 'connected') return;
             const createdAt = new Date().toISOString();
@@ -750,14 +826,16 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
                 createdAt,
                 own: true,
                 replyToMessageId: replyTo?.id,
+                media: optimisticMedia,
                 deliveryStatus: 'sending',
             };
             setChannelMessagesById(previous => ({
                 ...previous,
                 [activeChatId]: [...(previous[activeChatId] ?? []), optimisticMessage],
             }));
-            sendSocketMessage({ id: optimisticMessage.id, destination: { channel_id: activeChatId }, body, replyToId: replyTo?.id });
+            dispatchSocketMessage({ id: optimisticMessage.id, destination: { channel_id: activeChatId }, body, replyToId: replyTo?.id }, pickedMedia);
             setDraft('');
+            setAttachmentSelection({ chatKey: activeChatKey, items: [] });
             setReplySelection(null);
             setCircleMessagesError(null);
             scrollToLatest();
@@ -853,6 +931,7 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
                 createdAt,
                 own: true,
                 replyToMessageId: replyTo?.id,
+                media: optimisticMedia,
                 deliveryStatus: 'sending',
             };
 
@@ -860,8 +939,9 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
                 ...previous,
                 [activeConversationId]: [...(previous[activeConversationId] ?? []), optimisticMessage],
             }));
-            sendSocketMessage({ id: optimisticMessage.id, destination: { conversation_id: activeConversationId }, body, replyToId: replyTo?.id });
+            dispatchSocketMessage({ id: optimisticMessage.id, destination: { conversation_id: activeConversationId }, body, replyToId: replyTo?.id }, pickedMedia);
             setDraft('');
+            setAttachmentSelection({ chatKey: activeChatKey, items: [] });
             setReplySelection(null);
             scrollToLatest();
             return;
@@ -891,6 +971,8 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
                 messages={activeMessages}
                 onNavigationBarVisibilityChange={onNavigationBarVisibilityChange}
                 onReply={message => setReplySelection({ chatKey: activeChatKey, message })}
+                onRetryMessage={retryMessage}
+                onDiscardMessage={discardMessage}
                 reportContextId={!direct ? server?.id : undefined}
                 title={direct ? (activeConversation || profileTarget ? directName : 'Select a conversation') : room?.name ?? 'Choose a circle'}
                 subtitle={direct ? activeConversation?.participant.username ?? profileTarget?.username ?? '' : server && room ? `${server.name} · ${room.name}` : ''}
@@ -918,6 +1000,10 @@ export default function MessagesScreen({ onOpenSidebar, onNavigationBarVisibilit
                     onSend: sendMessage,
                     replyTo,
                     onCancelReply: () => setReplySelection(null),
+                    attachments,
+                    maxAttachments: MAX_MESSAGE_ATTACHMENTS,
+                    onAttach: direct && !activeConversationId ? undefined : attachMedia,
+                    onRemoveAttachment: removeAttachment,
                     placeholder: direct
                         ? activeConversation || profileTarget ? `Message ${directName}` : 'Choose a conversation'
                         : room ? `Message #${room.name}` : 'Select a channel',

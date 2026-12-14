@@ -1,7 +1,11 @@
 import { Conversation, ConversationMessage } from '../api/messages/conversations';
 import { CircleChannelMessage } from '../api/messages/circles';
+import type { MediaKind } from '../api/media';
+import { API_BASE_URL } from '../../config/env';
 
-export type Message = { id: string; author: string; body: string; time: string; own?: boolean; senderId?: string; avatarUrl?: string | null; createdAt?: string; replyToMessageId?: string | null; deliveryStatus?: 'sending' | 'failed' };
+export type MessageMedia = { id: string; url: string; kind?: MediaKind };
+
+export type Message = { id: string; author: string; body: string; time: string; own?: boolean; senderId?: string; avatarUrl?: string | null; createdAt?: string; replyToMessageId?: string | null; media?: MessageMedia[]; deliveryStatus?: 'sending' | 'failed' };
 
 export const MESSAGE_RUN_WINDOW_MS = 10 * 60 * 1000;
 
@@ -27,12 +31,25 @@ export function getGroupedMessageIds(messages: Message[]) {
     return grouped;
 }
 
-export function createMessageSendEvent(destination: { channel_id: string } | { conversation_id: string }, content: string, replyToMessageId?: string) {
+export function createMessageSendEvent(destination: { channel_id: string } | { conversation_id: string }, content: string, replyToMessageId?: string, mediaIds?: string[], clientMsgId?: string) {
     return {
         event: 'message.send',
-        data: { ...destination, content, ...(replyToMessageId ? { reply_to_message_id: replyToMessageId } : {}) },
+        data: {
+            ...destination,
+            content,
+            ...(replyToMessageId ? { reply_to_message_id: replyToMessageId } : {}),
+            ...(mediaIds?.length ? { media_ids: mediaIds } : {}),
+            ...(clientMsgId ? { client_msg_id: clientMsgId } : {}),
+        },
     };
 }
+
+// Messages only carry media IDs; the server serves each asset at /local-media/<id>.
+export const mapMessageMedia = (mediaIds?: string[]): MessageMedia[] | undefined =>
+    mediaIds?.length ? mediaIds.map(id => ({ id, url: `${API_BASE_URL}/local-media/${id}` })) : undefined;
+
+const parseMediaIds = (value: unknown) =>
+    Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : undefined;
 
 export const getConversationName = (conversation: Conversation) =>
     conversation.participant.display_name || conversation.participant.username || 'Unknown person';
@@ -53,6 +70,7 @@ export function mapConversationMessage(message: ConversationMessage, conversatio
         createdAt: message.created_at,
         own,
         replyToMessageId: message.reply_to_message_id,
+        media: mapMessageMedia(message.media_ids),
     };
 }
 
@@ -79,6 +97,8 @@ export function findIncomingMessage(frame: unknown): ConversationMessage | null 
                 sender_id: String(senderId),
                 content,
                 reply_to_message_id: typeof value.reply_to_message_id === 'string' ? value.reply_to_message_id : null,
+                media_ids: parseMediaIds(value.media_ids),
+                client_msg_id: typeof value.client_msg_id === 'string' ? value.client_msg_id : undefined,
                 is_deleted: Boolean(value.is_deleted ?? value.deleted),
                 is_edited: Boolean(value.is_edited ?? value.edited),
                 created_at: String(value.created_at ?? value.createdAt ?? new Date().toISOString()),
@@ -132,6 +152,8 @@ export function findIncomingCircleChannelMessage(frame: unknown): CircleChannelM
                     },
                     content,
                     reply_to_message_id: typeof value.reply_to_message_id === 'string' ? value.reply_to_message_id : null,
+                    media_ids: parseMediaIds(value.media_ids),
+                client_msg_id: typeof value.client_msg_id === 'string' ? value.client_msg_id : undefined,
                     is_deleted: Boolean(value.is_deleted ?? value.deleted),
                     is_edited: Boolean(value.is_edited ?? value.edited),
                     is_pinned: Boolean(value.is_pinned ?? value.pinned),

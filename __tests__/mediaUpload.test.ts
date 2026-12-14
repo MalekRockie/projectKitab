@@ -1,7 +1,7 @@
 import { privateApi } from '../services/api/base';
 import { createPost } from '../services/api/feed/post/createPost';
 import { createThumbnail } from 'react-native-create-thumbnail';
-import { getMediaKind, getVideoPreviewFrame, normalizeMimeType, resolveMediaUrl, uploadMedia } from '../services/api/media';
+import { getMediaKind, getVideoPreviewFrame, normalizeMimeType, resolveMediaUrl, uploadAttachments, uploadMedia } from '../services/api/media';
 
 jest.mock('../services/api/base', () => ({ privateApi: { post: jest.fn() } }));
 jest.mock('react-native-create-thumbnail', () => ({ createThumbnail: jest.fn() }));
@@ -61,4 +61,14 @@ it('takes the preview frame at 750ms, or the first frame for shorter videos', as
     jest.spyOn(console, 'log').mockImplementation(() => {});
     jest.mocked(createThumbnail).mockRejectedValueOnce(new Error('x'));
     await expect(getVideoPreviewFrame('file:///v.mp4', 5)).resolves.toBeNull();
+});
+
+it('uploads message attachments in order and returns their media ids', async () => {
+    jest.mocked(privateApi.post).mockReset();
+    jest.mocked(privateApi.post)
+        .mockResolvedValueOnce({ data: { ...uploaded, media_id: 'first' } })
+        .mockResolvedValueOnce({ data: { ...uploaded, media_id: 'second' } });
+    const item = (id: string) => ({ id, uri: `file:///${id}.png`, name: `${id}.png`, type: 'image/png', kind: 'image' as const, previewUri: '' });
+    await expect(uploadAttachments([item('a'), item('b')])).resolves.toEqual(['first', 'second']);
+    expect(privateApi.post).toHaveBeenCalledTimes(2);
 });

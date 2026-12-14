@@ -202,6 +202,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenSidebar, sidebarOf
                 backgroundColor={colors.surface}
             /> : null}
 
+            <View style={styles.chrome} pointerEvents="box-none">
             <Animated.View style={[styles.statusBarInset, statusBarInsetStyle]} />
             <Animated.View style={[styles.headerClip, headerClipStyle]}>
                 <Animated.View style={[styles.header, headerContentStyle]}>
@@ -237,6 +238,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenSidebar, sidebarOf
                     <Animated.View pointerEvents="none" testID="timeline-tab-indicator" style={[styles.tabIndicator, indicatorStyle]} />
                 </Animated.View>
             </Animated.View>
+            </View>
 
             <GestureDetector gesture={pan}>
                 <View testID="home-swipe-viewport" collapsable={false} style={{ flex: 1, overflow: 'hidden' }}>
@@ -246,6 +248,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenSidebar, sidebarOf
                                 <TimelineScreen
                                     tabType={tab.key}
                                     isActive={tabIndex === index}
+                                    contentInsetTop={CHROME_COLLAPSE_HEIGHT}
                                     onTimelineScroll={handleTimelineScroll}
                                 />
                             </View>
@@ -260,6 +263,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenSidebar, sidebarOf
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
     container: {
         flex: 1,
+        backgroundColor: colors.surface,
+    },
+    chrome: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        zIndex: 1,
         backgroundColor: colors.surface,
     },
     header: {

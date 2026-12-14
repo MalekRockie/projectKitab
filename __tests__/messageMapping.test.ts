@@ -66,3 +66,36 @@ describe('message replies', () => {
     },
   );
 });
+
+describe('message media', () => {
+  const destination = {conversation_id: 'conversation'};
+
+  it('adds media_ids to the send event only when media is attached', () => {
+    expect(createMessageSendEvent(destination, 'Look', undefined, ['a', 'b'])).toEqual({
+      event: 'message.send',
+      data: {...destination, content: 'Look', media_ids: ['a', 'b']},
+    });
+    expect(createMessageSendEvent(destination, 'Look', undefined, [])).toEqual({
+      event: 'message.send',
+      data: {...destination, content: 'Look'},
+    });
+  });
+
+  it('keeps media ids from incoming frames and maps them to served urls', () => {
+    const frame = {
+      type: 'message.new',
+      payload: {id: 'm', conversation_id: 'c', sender_id: 's', content: '', media_ids: ['x', 'y'], created_at: '2026-01-01T00:00:00Z'},
+    };
+    const message = findIncomingMessage(frame)!;
+    expect(message.media_ids).toEqual(['x', 'y']);
+    expect(mapConversationMessage(message, undefined, 's').media?.map(item => item.id)).toEqual(['x', 'y']);
+    expect(mapConversationMessage(message, undefined, 's').media?.[0].url).toContain('/local-media/x');
+  });
+});
+
+it('sends the client message id so retries can be deduplicated', () => {
+  expect(createMessageSendEvent({channel_id: 'c'}, 'Hi', undefined, undefined, 'client-1')).toEqual({
+    event: 'message.send',
+    data: {channel_id: 'c', content: 'Hi', client_msg_id: 'client-1'},
+  });
+});

@@ -5,7 +5,8 @@ import {
     StyleSheet,
     ActivityIndicator,
     Text,
-    RefreshControl
+    RefreshControl,
+    Platform
 } from 'react-native';
 import { useFeed } from '../services/api/feed/useFeed';
 import { usePStore } from '../services/storage/store/postStore';
@@ -14,11 +15,12 @@ import MutedPostNotice from '../components/posts/MutedPostNotice';
 import { shallow } from 'zustand/shallow';
 import { useTheme } from '../theme/useTheme';
 
-export const TimelineScreen = ({ tabType = 'foryou', isActive = true, onTimelineScroll }) => {
+export const TimelineScreen = ({ tabType = 'foryou', isActive = true, onTimelineScroll, contentInsetTop = 0 }) => {
     const hasInitialFetch = useRef(false);
     const endReachedForScroll = useRef(false);
     const isUserScrolling = useRef(false);
     const [mutedPosts, setMutedPosts] = useState({});
+    const [isPullRefreshing, setIsPullRefreshing] = useState(false);
     const colors = useTheme();
     const styles = useMemo(() => createStyles(colors), [colors]);
 
@@ -91,15 +93,23 @@ export const TimelineScreen = ({ tabType = 'foryou', isActive = true, onTimeline
     }, [mutedPosts]);
 
     const refreshTimeline = async () => {
-        const response = await refresh();
-        if (response) setMutedPosts({});
+        setIsPullRefreshing(true);
+        const minimumVisible = new Promise(resolve => setTimeout(resolve, 800));
+        try {
+            const [response] = await Promise.all([refresh(), minimumVisible]);
+            if (response) setMutedPosts({});
+        } finally {
+            setIsPullRefreshing(false);
+        }
     };
 
     const renderFooter = () => {
-        if (!isLoading) return null;
+        if (postIds.length === 0) return null;
         return (
         <View style={styles.footerLoader}>
-            <ActivityIndicator size="small" color={colors.accent} />
+            {isLoading
+                ? <ActivityIndicator size="small" color={colors.accent} />
+                : <View style={styles.footerDot} />}
         </View>
         );
     };
@@ -148,12 +158,20 @@ export const TimelineScreen = ({ tabType = 'foryou', isActive = true, onTimeline
                 onScroll={handleScroll}
                 onEndReachedThreshold={0.1}
                 scrollEventThrottle={16}
+                contentContainerStyle={contentInsetTop && Platform.OS !== 'ios' ? { paddingTop: contentInsetTop } : undefined}
+                contentInset={Platform.OS === 'ios' ? { top: contentInsetTop } : undefined}
+                contentOffset={Platform.OS === 'ios' ? { x: 0, y: -contentInsetTop } : undefined}
+                scrollIndicatorInsets={Platform.OS === 'ios' ? { top: contentInsetTop } : undefined}
                 ListFooterComponent={renderFooter}
                 ListEmptyComponent={renderEmpty}
                 refreshControl={
                     <RefreshControl
-                        refreshing={isRefreshing}
+                        refreshing={isPullRefreshing}
+                        tintColor={colors.text}
+                        colors={[colors.accent]}
+                        progressBackgroundColor={colors.surface}
                         onRefresh={refreshTimeline}
+                        progressViewOffset={Math.max(0, contentInsetTop - 120)}
                     />
                 }/>
         </View>
@@ -173,8 +191,16 @@ const createStyles = (colors) => StyleSheet.create({
         minHeight: 400,
     },
     footerLoader: {
-        paddingVertical: 20,
+        height: 120,
+        paddingTop: 24,
         alignItems: 'center',
+    },
+    footerDot: {
+        width: 6,
+        height: 6,
+        borderRadius: 3,
+        marginTop: 7,
+        backgroundColor: colors.textSecondary,
     },
     errorText: {
         fontSize: 16,

@@ -101,3 +101,68 @@ export async function getVideoPreviewFrame(uri: string, durationSeconds?: number
         return null;
     }
 }
+
+export type PendingAttachment = PickedMedia & { id: string; kind: MediaKind; previewUri: string };
+
+let attachmentCounter = 0;
+
+// Lets the user choose photos and videos without uploading them; the upload happens when they send.
+export async function pickAttachments(limit: number): Promise<{ attachments: PendingAttachment[]; errors: string[] }> {
+    const { launchImageLibrary } = require('react-native-image-picker');
+    const result = await launchImageLibrary({
+        mediaType: 'mixed',
+        selectionLimit: limit,
+        assetRepresentationMode: 'compatible',
+    });
+    if (result.didCancel) return { attachments: [], errors: [] };
+    if (result.errorCode) throw new Error(result.errorMessage || 'Could not open the photo library.');
+    const attachments: PendingAttachment[] = [];
+    const errors: string[] = [];
+    for (const asset of (result.assets ?? []).slice(0, limit)) {
+        const type = normalizeMimeType(asset.type);
+        const kind = getMediaKind(type);
+        if (!asset.uri || !kind) {
+            errors.push(`Unsupported file (${type || 'unknown type'}). Use JPEG, PNG or WebP images, or MP4 videos.`);
+            continue;
+        }
+        const previewUri = kind === 'video' ? await getVideoPreviewFrame(asset.uri, asset.duration) : asset.uri;
+        attachmentCounter += 1;
+        attachments.push({
+            id: `attachment-${Date.now()}-${attachmentCounter}`,
+            uri: asset.uri,
+            name: asset.fileName ?? `upload.${type.split('/')[1]}`,
+            type,
+            kind,
+            previewUri: previewUri ?? '',
+        });
+    }
+    return { attachments, errors };
+}
+
+// Uploads in order so the media IDs keep the order the user picked.
+export async function uploadAttachments(attachments: PendingAttachment[]): Promise<string[]> {
+    const ids: string[] = [];
+    for (const attachment of attachments) {
+        const uploaded = await uploadMedia(attachment);
+        if (!uploaded.media_id) throw new Error('The upload response is missing the media ID.');
+        ids.push(uploaded.media_id);
+    }
+    return ids;
+}
+
+const remoteKindCache = new Map<string, Promise<MediaKind>>();
+
+// Messages only carry media IDs, so the type is read from the served file's Content-Type.
+export function getRemoteMediaKind(url: string): Promise<MediaKind> {
+    let kind = remoteKindCache.get(url);
+    if (!kind) {
+        kind = fetch(url, { method: 'HEAD' })
+            .then(response => (response.headers.get('content-type') ?? '').startsWith('video/') ? 'video' as const : 'image' as const)
+            .catch(() => {
+                remoteKindCache.delete(url);
+                return 'image' as const;
+            });
+        remoteKindCache.set(url, kind);
+    }
+    return kind;
+}
